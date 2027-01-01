@@ -6,21 +6,26 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Mic, MicOff, MapPin, Camera, Loader2, Save, Hammer, HardHat, Megaphone, ArrowLeft } from "lucide-react";
+import { format, parseISO } from "date-fns";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MapPin, Camera, Loader2, Save } from "lucide-react";
 import { STAGES, STATUSES, PRIORITIES, PROJECT_TYPES, PRODUCTS, BOQ_STATUSES } from "@/lib/constants";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { compressImage } from "@/lib/image-utils";
+import { VoiceBox } from "@/components/voice/VoiceBox";
+import { parseVoice, type Source } from "@/lib/voice-parse";
+import { handOver, loadDraft, saveDraft } from "@/lib/draft";
 
 export const Route = createFileRoute("/add")({
   head: () => ({ meta: [{ title: "Add Lead — Cunstruct CRM" }] }),
   component: () => <AppShell title="Add Lead"><AddLead /></AppShell>,
 });
 
-type Source = "Field Visit" | "Architect Visit" | "Meta Ads";
+const SOURCES: [Source, string][] = [["Field Visit", "Site visit"], ["Architect Visit", "Architect"], ["Meta Ads", "Meta ad"]];
 
 type Form = {
   site_name: string; contact_name: string; contact_phone: string; alternate_phone: string;
@@ -47,66 +52,49 @@ const empty: Form = {
 function AddLead() {
   const nav = useNavigate();
   const { user } = useAuth();
-  const [source, setSource] = useState<Source | null>(null);
-  const [f, setF] = useState<Form>(empty);
-  const [products, setProducts] = useState<string[]>([]);
+  const qc = useQueryClient();
+  const [draft] = useState(() => loadDraft(user?.id));
+  const [transcript, setTranscript] = useState(draft?.text ?? "");
+  const [typed, setTyped] = useState<Partial<Form>>(draft?.typed ?? {}); // changed by hand: always wins over voice
+  const [picks, setPicks] = useState<Record<string, boolean>>(draft?.picks ?? {});
+  const [pickedSource, setSource] = useState<Source | undefined>(draft?.source as Source | undefined);
   const [photos, setPhotos] = useState<File[]>([]);
-  const [transcript, setTranscript] = useState("");
-  const [recording, setRecording] = useState(false);
-  const [extracting, setExtracting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [gpsBusy, setGpsBusy] = useState(false);
-  const recRef = useRef<any>(null);
 
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
+  const spoken = useMemo(() => parseVoice(transcript), [transcript]);
+  const source = pickedSource ?? spoken.source ?? "Field Visit";
+  const f = useMemo<Form>(() => {
+    const said: Record<string, string> = {};
+    for (const [k, v] of Object.entries(spoken)) if (k in empty) said[k] = String(v);
+    if (source === "Architect Visit" && !said.architect_name && said.contact_name) said.architect_name = said.contact_name;
+    if (source === "Meta Ads" && !said.contact_name && said.architect_name) said.contact_name = said.architect_name;
+    return { ...empty, ...said, ...typed };
+  }, [spoken, typed, source]);
+  const products = PRODUCTS.filter((p) => picks[p] ?? spoken.products.includes(p)) as string[];
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setTyped((p) => ({ ...p, [k]: v }));
+  const started = !!transcript.trim() || Object.values(typed).some(Boolean) || Object.values(picks).some(Boolean) || photos.length > 0;
 
-  useEffect(() => () => { try { recRef.current?.stop(); } catch {} }, []);
+  useEffect(() => { if (user) saveDraft(started ? { user: user.id, text: transcript, typed: typed as Record<string, string>, picks, source: pickedSource } : null); }, [user, started, transcript, typed, picks, pickedSource]);
+  const clear = () => { setTranscript(""); setTyped({}); setPicks({}); setSource(undefined); setPhotos([]); };
 
-  const startRec = () => {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { toast.error("Voice not supported in this browser"); return; }
-    const r = new SR();
-    r.continuous = true; r.interimResults = true; r.lang = "en-IN";
-    let final = "";
-    r.onresult = (e: any) => {
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript;
-        if (e.results[i].isFinal) final += t + " "; else interim += t;
-      }
-      setTranscript((final + interim).trim());
-    };
-    r.onerror = (e: any) => { toast.error(`Voice: ${e.error}`); setRecording(false); };
-    r.onend = () => setRecording(false);
-    r.start(); recRef.current = r; setRecording(true);
-  };
-  const stopRec = () => { try { recRef.current?.stop(); } catch {} setRecording(false); };
-
-  const extract = async () => {
-    if (!transcript.trim()) { toast.error("Speak something first"); return; }
-    setExtracting(true);
-    const { data, error } = await supabase.functions.invoke("extract-lead", { body: { transcript } });
-    setExtracting(false);
-    if (error || data?.error) { toast.error(data?.error ?? error?.message ?? "Extract failed"); return; }
-    const x = data.extracted ?? {};
-    setF((p) => ({
-      ...p,
-      site_name: x.site_name ?? p.site_name,
-      contact_name: x.contact_name ?? p.contact_name,
-      contact_phone: x.contact_phone ?? p.contact_phone,
-      company_name: x.company_name ?? p.company_name,
-      architect_name: x.architect_name ?? p.architect_name,
-      site_address: x.site_address ?? p.site_address,
-      city: x.city ?? p.city,
-      stage: x.stage ?? p.stage,
-      priority: x.priority ?? p.priority,
-      followup_date: x.followup_date ?? p.followup_date,
-      exact_requirement: x.exact_requirement ?? p.exact_requirement,
-      notes: [p.notes, x.notes].filter(Boolean).join("\n"),
-    }));
-    if (Array.isArray(x.products)) setProducts((p) => Array.from(new Set([...p, ...x.products])));
-    toast.success("Form auto-filled");
-  };
+  // is this somebody we already have?
+  const digits = f.contact_phone.replace(/\D/g, "").slice(-10);
+  const person = (source === "Architect Visit" ? f.architect_name : f.contact_name).replace(/[%,()"\\]/g, " ").trim(), site = f.site_name.replace(/[%,()"\\]/g, " ").trim();
+  const { data: known = [] } = useQuery({
+    queryKey: ["known-lead", digits, person, site],
+    enabled: digits.length === 10 || person.length >= 4 || site.length >= 4,
+    queryFn: async ({ signal }) => {
+      await new Promise((r) => setTimeout(r, 400)); if (signal.aborted) return [];
+      const any: string[] = [];
+      if (digits.length === 10) any.push(`contact_phone.ilike.%${digits.slice(0, 5)}%${digits.slice(5)}%`);
+      if (person.length >= 4) any.push(`contact_name.ilike.%${person}%`, `architect_name.ilike.%${person}%`);
+      if (site.length >= 4) any.push(`site_name.ilike.%${site}%`);
+      const { data, error } = await supabase.from("leads").select("id,site_name,contact_name,contact_phone").or(any.join(",")).order("updated_at", { ascending: false }).limit(3);
+      if (error) throw error;
+      return data;
+    },
+  });
 
   const captureGPS = () => {
     if (!navigator.geolocation) { toast.error("Geolocation unavailable"); return; }
@@ -124,27 +112,20 @@ function AddLead() {
     }, (e) => { setGpsBusy(false); toast.error(e.message); }, { enableHighAccuracy: true, timeout: 10000 });
   };
 
-  const toggleProduct = (p: string) => setProducts((cur) => cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]);
+  const toggleProduct = (p: string) => setPicks((cur) => ({ ...cur, [p]: !products.includes(p) }));
   const onPhoto = (e: React.ChangeEvent<HTMLInputElement>) => setPhotos((p) => [...p, ...Array.from(e.target.files ?? [])]);
 
   const save = async () => {
-    if (!f.contact_name.trim() && !f.site_name.trim()) { toast.error("Name or site name required"); return; }
+    if (!f.contact_name.trim() && !f.site_name.trim() && !f.architect_name.trim()) { toast.error("Say or type a name or a site first"); return; }
     if (!user) return;
     setSaving(true);
     try {
-      if (f.contact_phone) {
-        const { data: dup } = await supabase.from("leads").select("id,site_name").eq("contact_phone", f.contact_phone).limit(1);
-        if (dup && dup.length) {
-          if (!confirm(`A lead with this phone already exists (${dup[0].site_name}). Save anyway?`)) { setSaving(false); return; }
-        }
-      }
-
       const siteName = f.site_name.trim() || f.contact_name.trim() || f.architect_name.trim() || "Untitled";
 
       const payload: any = {
         owner_id: user.id,
         site_name: siteName,
-        contact_name: f.contact_name || null,
+        contact_name: f.contact_name || (source === "Architect Visit" ? f.architect_name : "") || null,
         contact_phone: f.contact_phone || null,
         alternate_phone: f.alternate_phone || null,
         company_name: f.company_name || null,
@@ -170,9 +151,12 @@ function AddLead() {
 
       const { data: lead, error } = await supabase.from("leads").insert(payload).select().single();
       if (error) throw error;
+      // the lead exists from here on: anything that fails is named, and saving again would make a second lead
+      const missed: string[] = [];
+      const check = (what: string, r: { error: unknown }) => { if (r.error) { console.error(what, r.error); missed.push(what); } };
 
       if (products.length) {
-        await supabase.from("lead_products").insert(products.map((product) => ({ lead_id: lead.id, product })));
+        check("products", await supabase.from("lead_products").insert(products.map((product) => ({ lead_id: lead.id, product }))));
       }
 
       for (const file of photos) {
@@ -180,23 +164,25 @@ function AddLead() {
         const ext = compressed.name.split(".").pop() ?? "jpg";
         const path = `${user.id}/${lead.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
         const { error: upErr } = await supabase.storage.from("lead-photos").upload(path, compressed, { contentType: compressed.type });
-        if (upErr) { console.error(upErr); continue; }
+        if (upErr) { check("a photo", { error: upErr }); continue; }
         const { data: pub } = supabase.storage.from("lead-photos").getPublicUrl(path);
-        await supabase.from("photos").insert({ lead_id: lead.id, user_id: user.id, image_url: pub.publicUrl, image_type: "site" });
+        check("a photo", await supabase.from("photos").insert({ lead_id: lead.id, user_id: user.id, image_url: pub.publicUrl, image_type: "site" }));
       }
 
-      await supabase.from("activities").insert({
-        lead_id: lead.id, user_id: user.id, activity_type: source ?? "Lead",
+      check("your spoken words", await supabase.from("activities").insert({
+        lead_id: lead.id, user_id: user.id, activity_type: source,
         notes: f.notes || null, transcript: transcript || null,
-      });
+      }));
 
       if (f.followup_date) {
-        await supabase.from("followups").insert({
+        check("the follow-up date", await supabase.from("followups").insert({
           lead_id: lead.id, user_id: user.id, due_date: f.followup_date, reminder_notes: "Follow-up scheduled",
-        });
+        }));
       }
 
-      toast.success("Lead saved");
+      if (missed.length) toast.error(`Lead saved, but not ${[...new Set(missed)].join(", ")}. Please add it here.`, { duration: 10000 }); else toast.success("Lead saved");
+      saveDraft(null); clear();
+      qc.invalidateQueries();
       nav({ to: "/leads/$id", params: { id: lead.id } });
     } catch (e: any) {
       toast.error(e.message ?? "Save failed");
@@ -205,36 +191,25 @@ function AddLead() {
     }
   };
 
-  if (!source) return <SourcePicker onPick={setSource} />;
-
   return (
-    <div className="space-y-4 pb-20">
-      <button onClick={() => setSource(null)} className="flex items-center gap-1 text-sm text-muted-foreground">
-        <ArrowLeft className="h-4 w-4" /> Change source
-      </button>
+    <div className="space-y-4 pb-28">
+      <VoiceBox text={transcript} onText={setTranscript} title="Speak the lead" hint="“Visited Sharma Residence in Sector 45, met Rahul, 98765 43210, plaster stage, needs 500 bags of white cement, follow up Tuesday”">
+        {transcript.trim() && <Understood f={f} products={products} />}
+        {known.length > 0 && (
+          <div className="rounded-md border-2 border-accent bg-accent/30 p-3 text-sm space-y-2">
+            <p className="font-bold">Already one of these?</p>
+            {known.map((k) => (
+              <Button key={k.id} type="button" variant="outline" className="w-full h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => { handOver(k.id, transcript); saveDraft(null); clear(); nav({ to: "/leads/$id", params: { id: k.id } }); }}>
+                Update {k.site_name}{k.contact_name && k.contact_name !== k.site_name ? ` · ${k.contact_name}` : ""}
+              </Button>))}
+          </div>)}
+        {started && <button type="button" className="min-h-11 text-sm text-muted-foreground underline" onClick={() => { if (confirm("Clear everything on this page?")) clear(); }}>Start over</button>}
+      </VoiceBox>
 
-      <div className="flex items-center gap-2 px-1">
-        <span className="text-xs uppercase font-bold tracking-wider text-muted-foreground">Source:</span>
-        <span className="text-xs font-bold text-primary">{source}</span>
+      <div role="group" aria-label="How you met" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+        {SOURCES.map(([k, label]) => (
+          <button key={k} type="button" aria-pressed={source === k} onClick={() => setSource(k)} className={cn("min-h-11 rounded-md text-sm font-semibold", source === k ? "bg-secondary text-secondary-foreground" : "text-muted-foreground")}>{label}</button>))}
       </div>
-
-      {/* Voice — Field Visit & Architect Visit */}
-      {source !== "Meta Ads" && (
-        <Card className="border-2 border-primary">
-          <CardContent className="p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="display text-base">Voice Capture</h2>
-              <Button onClick={recording ? stopRec : startRec} size="lg" variant={recording ? "destructive" : "default"} className="rounded-full h-14 w-14 p-0">
-                {recording ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
-              </Button>
-            </div>
-            <Textarea placeholder="Speak or type details…" value={transcript} onChange={(e) => setTranscript(e.target.value)} rows={3} />
-            <Button onClick={extract} disabled={extracting || !transcript.trim()} variant="secondary" className="w-full">
-              {extracting ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Extracting…</> : "Auto-fill from voice"}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
 
       {/* FIELD VISIT FORM */}
       {source === "Field Visit" && (
@@ -444,65 +419,30 @@ function AddLead() {
         </>
       )}
 
-      <div className="fixed bottom-20 inset-x-0 z-30 px-4">
+      {started && <div className="fixed bottom-28 inset-x-0 z-30 px-4">
         <div className="max-w-xl mx-auto">
           <Button onClick={save} disabled={saving} size="lg" className="w-full h-14 text-base font-bold uppercase tracking-wider shadow-lg">
             {saving ? <Loader2 className="h-5 w-5 mr-2 animate-spin" /> : <Save className="h-5 w-5 mr-2" />}
             Save Lead
           </Button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
 
-function SourcePicker({ onPick }: { onPick: (s: Source) => void }) {
+const SHOWN: [keyof Form, string][] = [["site_name", "Site"], ["contact_name", "Contact"], ["contact_phone", "Phone"], ["alternate_phone", "Other phone"], ["architect_name", "Architect"], ["contractor_name", "Contractor"], ["company_name", "Company"], ["site_address", "Address"], ["landmark", "Landmark"], ["project_type", "Type"], ["stage", "Stage"], ["project_size_sqft", "Sqft"], ["num_floors", "Floors"], ["estimated_budget", "Budget"], ["followup_date", "Follow-up"], ["exact_requirement", "Needs"]];
+function Understood({ f, products }: { f: Form; products: string[] }) {
+  const show = (k: keyof Form) => (k === "estimated_budget" ? `₹${Number(f[k]).toLocaleString("en-IN")}` : k === "followup_date" ? format(parseISO(f[k]), "EEE d MMM") : f[k]);
+  const rows = SHOWN.filter(([k]) => f[k]);
   return (
-    <div className="space-y-4 pt-4">
-      <p className="text-sm text-muted-foreground text-center">How did you meet this lead?</p>
-      <div className="space-y-3">
-        <button onClick={() => onPick("Field Visit")} className="w-full text-left">
-          <Card className="border-2 hover:border-primary transition-colors">
-            <CardContent className="p-5 flex items-center gap-4">
-              <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <HardHat className="h-6 w-6 text-primary" />
-              </div>
-              <div>
-                <div className="font-bold text-base">Field Visit</div>
-                <div className="text-sm text-muted-foreground">You visited a construction site in person</div>
-              </div>
-            </CardContent>
-          </Card>
-        </button>
-
-        <button onClick={() => onPick("Architect Visit")} className="w-full text-left">
-          <Card className="border-2 hover:border-primary transition-colors">
-            <CardContent className="p-5 flex items-center gap-4">
-              <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <Hammer className="h-6 w-6 text-primary" />
-              </div>
-              <div>
-                <div className="font-bold text-base">Architect Visit</div>
-                <div className="text-sm text-muted-foreground">You met an architect or contractor at their office</div>
-              </div>
-            </CardContent>
-          </Card>
-        </button>
-
-        <button onClick={() => onPick("Meta Ads")} className="w-full text-left">
-          <Card className="border-2 hover:border-primary transition-colors">
-            <CardContent className="p-5 flex items-center gap-4">
-              <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <Megaphone className="h-6 w-6 text-primary" />
-              </div>
-              <div>
-                <div className="font-bold text-base">Meta Ads Lead</div>
-                <div className="text-sm text-muted-foreground">Inbound lead from Facebook / Instagram ad</div>
-              </div>
-            </CardContent>
-          </Card>
-        </button>
-      </div>
+    <div aria-live="polite" className="text-sm">
+      {rows.length === 0 && products.length === 0 ? <p className="text-muted-foreground">Nothing recognised yet. Your words are still kept with the lead.</p> : (
+        <dl aria-label="Understood" className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          {rows.map(([k, label]) => <div key={k} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="font-semibold break-words">{show(k)}</dd></div>)}
+          {f.priority !== "Warm" && <div className="contents"><dt className="text-muted-foreground">Priority</dt><dd className="font-semibold">{f.priority}</dd></div>}
+          {products.length > 0 && <div className="contents"><dt className="text-muted-foreground">Products</dt><dd className="font-semibold">{products.join(", ")}</dd></div>}
+        </dl>)}
     </div>
   );
 }

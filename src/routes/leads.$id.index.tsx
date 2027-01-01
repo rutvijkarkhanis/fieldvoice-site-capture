@@ -15,10 +15,12 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogT
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { EditHistoryList } from "@/components/leads/EditHistoryList";
+import { VoiceUpdate } from "@/components/voice/VoiceUpdate";
+import { phoneIntl } from "@/lib/voice-parse";
 import { useAuth } from "@/lib/auth";
 import { compressImage } from "@/lib/image-utils";
 
-export const Route = createFileRoute("/leads/$id")({
+export const Route = createFileRoute("/leads/$id/")({
   head: () => ({ meta: [{ title: "Lead — Cunstruct CRM" }] }),
   component: () => <AppShell title="Lead Detail"><Detail /></AppShell>,
 });
@@ -63,7 +65,7 @@ function Detail() {
 
   if (!data?.lead) return <p className="text-muted-foreground">Loading…</p>;
   const l = data.lead;
-  const phone = l.contact_phone?.replace(/\D/g, "");
+  const phone = phoneIntl(l.contact_phone);
   const mapsUrl = l.latitude && l.longitude ? `https://www.google.com/maps/search/?api=1&query=${l.latitude},${l.longitude}` : null;
 
   const buildWhatsAppMsg = () => {
@@ -89,7 +91,7 @@ function Detail() {
 
   const sendWhatsApp = () => {
     const msg = buildWhatsAppMsg();
-    const wa = phone ? `https://wa.me/${phone.startsWith("91") ? phone : `91${phone}`}?text=${encodeURIComponent(msg)}` : null;
+    const wa = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : null;
     if (wa) { window.open(wa, "_blank"); return; }
     navigator.clipboard.writeText(msg).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); toast.success("Message copied — paste into WhatsApp"); });
   };
@@ -100,6 +102,7 @@ function Detail() {
 
   return (
     <div className="space-y-4">
+      <VoiceUpdate key={id} lead={l} userId={user?.id} onSaved={() => { refresh(); qc.invalidateQueries({ queryKey: ["leads-paged"] }); qc.invalidateQueries({ queryKey: ["followups"] }); qc.invalidateQueries({ queryKey: ["quiet"] }); qc.invalidateQueries({ queryKey: ["dashboard-counts"] }); }} />
       <Card className="border-2">
         <CardContent className="p-4 space-y-3">
           <div className="flex items-start justify-between gap-2">
@@ -124,8 +127,8 @@ function Detail() {
           </div>
 
           <div className="grid grid-cols-3 gap-2 pt-2">
-            <Button asChild variant="default" disabled={!phone}><a href={phone ? `tel:${phone}` : "#"}><Phone className="h-4 w-4 mr-1" />Call</a></Button>
-            <Button asChild variant="secondary" disabled={!phone}><a href={phone ? `https://wa.me/${phone.startsWith("91") ? phone : `91${phone}`}` : "#"} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4 mr-1" />WhatsApp</a></Button>
+            <Button asChild variant="default" disabled={!phone}><a href={phone ? `tel:+${phone}` : "#"}><Phone className="h-4 w-4 mr-1" />Call</a></Button>
+            <Button asChild variant="secondary" disabled={!phone}><a href={phone ? `https://wa.me/${phone}` : "#"} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4 mr-1" />WhatsApp</a></Button>
             <Button asChild variant="outline" disabled={!mapsUrl}><a href={mapsUrl ?? "#"} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4 mr-1" />Maps</a></Button>
           </div>
 

@@ -1,3 +1,4 @@
+import { phoneIntl } from "@/lib/voice-parse";
 import { Link } from "@tanstack/react-router";
 import { memo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,8 +19,8 @@ function LeadCardImpl({
   selected?: boolean;
   onToggle?: () => void;
 }) {
-  const phone = lead.contact_phone?.replace(/\D/g, "");
-  const wa = phone ? `https://wa.me/${phone.startsWith("91") ? phone : `91${phone}`}` : "#";
+  const phone = phoneIntl(lead.contact_phone);
+  const wa = phone ? `https://wa.me/${phone}` : "#";
   const maps = lead.latitude && lead.longitude
     ? `https://www.google.com/maps/search/?api=1&query=${lead.latitude},${lead.longitude}`
     : null;
@@ -86,7 +87,7 @@ function LeadCardImpl({
 
         <div className="mt-3 grid grid-cols-4 gap-1.5" onClick={(e) => e.stopPropagation()}>
           <Button asChild size="sm" variant="default" disabled={!phone} className="h-8 px-0">
-            <a href={phone ? `tel:${phone}` : "#"} aria-label="Call"><Phone className="h-3.5 w-3.5" /></a>
+            <a href={phone ? `tel:+${phone}` : "#"} aria-label="Call"><Phone className="h-3.5 w-3.5" /></a>
           </Button>
           <Button asChild size="sm" variant="secondary" disabled={!phone} className="h-8 px-0">
             <a href={wa} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle className="h-3.5 w-3.5" /></a>

@@ -23,7 +23,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 
-export const Route = createFileRoute("/leads")({
+export const Route = createFileRoute("/leads/")({
   head: () => ({ meta: [{ title: "Leads — Cunstruct CRM" }] }),
   component: () => <AppShell title="All Leads" wide><LeadsList /></AppShell>,
 });

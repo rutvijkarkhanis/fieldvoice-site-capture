@@ -2,9 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { isoDay } from "@/lib/voice-parse";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { ArrowUpRight, CalendarClock, CheckCircle2, Flame, TrendingUp } from "lucide-react";
+import { Mic, CalendarClock, CheckCircle2, Flame, TrendingUp } from "lucide-react";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [{ title: "Dashboard — Cunstruct CRM" }] }),
@@ -38,30 +39,25 @@ function Stat({ icon: Icon, label, value, accent }: { icon: any; label: string; 
 }
 
 function Dashboard() {
-  const today = new Date();
-  const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).toISOString();
-  const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).toISOString();
+  const today = isoDay(new Date());
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["dashboard-counts"],
     staleTime: 60_000,
     retry: 1,
     queryFn: async () => {
-      const results = await Promise.allSettled([
+      const results = await Promise.all([
         supabase.from("leads").select("*", { count: "exact", head: true }),
         supabase.from("leads").select("*", { count: "exact", head: true }).eq("status", "New"),
         supabase
           .from("followups")
           .select("*", { count: "exact", head: true })
           .eq("status", "Pending")
-          .gte("due_date", startOfDay)
-          .lt("due_date", endOfDay),
+          .lte("due_date", today),
         supabase.from("leads").select("*", { count: "exact", head: true }).eq("status", "Converted"),
       ]);
-      const get = (i: number) => {
-        const r = results[i];
-        return r.status === "fulfilled" ? r.value.count ?? 0 : 0;
-      };
+      const failed = results.find((r) => r.error); if (failed) throw failed.error; // never show a failed count as 0
+      const get = (i: number) => results[i].count ?? 0;
       return { total: get(0), newCount: get(1), todayDue: get(2), converted: get(3) };
     },
   });
@@ -79,21 +75,18 @@ function Dashboard() {
 
   return (
     <div className="space-y-5">
+      <Link to="/add" className="flex items-center gap-4 rounded-lg bg-primary p-5 text-primary-foreground shadow-lg">
+        <span className="h-16 w-16 shrink-0 rounded-full bg-background/25 grid place-items-center"><Mic className="h-8 w-8" /></span>
+        <span><span className="display block text-2xl leading-tight">Speak a lead</span><span className="text-sm">New visit, or an update on someone you know</span></span>
+      </Link>
       <div className="grid grid-cols-2 gap-3">
         <Stat icon={TrendingUp} label="Total Leads" value={v(data?.total)} accent="bg-primary text-primary-foreground" />
         <Stat icon={Flame} label="New" value={v(data?.newCount)} accent="bg-accent text-accent-foreground" />
-        <Stat icon={CalendarClock} label="Today" value={v(data?.todayDue)} accent="bg-secondary text-secondary-foreground" />
+        <Stat icon={CalendarClock} label="To follow up" value={v(data?.todayDue)} accent="bg-secondary text-secondary-foreground" />
         <Stat icon={CheckCircle2} label="Converted" value={v(data?.converted)} accent="bg-green-600 text-white" />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Button asChild variant="secondary"><Link to="/leads"><ArrowUpRight className="h-4 w-4 mr-1" /> View Leads</Link></Button>
-        <Button asChild><Link to="/add">+ Add Lead</Link></Button>
-      </div>
-
-      <Card><CardContent className="p-4 text-sm text-muted-foreground">
-        Tap <strong>Add</strong> to capture a new site lead with voice, GPS and photos. Follow-ups due today are shown above.
-      </CardContent></Card>
+      <Button asChild variant="secondary" size="lg" className="w-full"><Link to="/followups"><CalendarClock className="h-4 w-4 mr-2" />Who to follow up today</Link></Button>
     </div>
   );
 }
