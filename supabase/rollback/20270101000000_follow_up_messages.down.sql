@@ -3,6 +3,7 @@
 do $$ begin
   if exists (select 1 from storage.objects where bucket_id = 'follow-up-media') then raise exception 'follow-up-media still holds files'; end if;
 end $$;
+select set_config('storage.allow_delete_query', 'true', true); -- Supabase otherwise refuses to remove a bucket from SQL
 drop policy "follow-up media read" on storage.objects;
 drop policy "follow-up media add" on storage.objects;
 drop policy "follow-up media remove" on storage.objects;
