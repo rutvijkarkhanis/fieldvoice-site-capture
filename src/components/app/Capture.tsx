@@ -22,7 +22,7 @@ export const useCapture = () => useContext(Ctx);
 
 const FIELDS: [keyof LeadForm, string, (readonly string[])?][] = [
   ["site_name", "Site"], ["contact_name", "Person"], ["contact_phone", "Phone"], ["alternate_phone", "Other phone"], ["architect_name", "Architect"], ["contractor_name", "Contractor"], ["company_name", "Company"], ["site_address", "Address"], ["landmark", "Landmark"],
-  ["stage", "Stage", STAGES], ["num_floors", "Floors"], ["project_type", "Type", PROJECT_TYPES], ["project_size_sqft", "Sq ft"], ["estimated_budget", "Budget ₹"], ["exact_requirement", "Needs"], ["priority", "Priority", PRIORITIES], ["followup_date", "Next"],
+  ["stage", "Stage", STAGES], ["num_floors", "Floors"], ["project_type", "Type", PROJECT_TYPES], ["project_size_sqft", "Sq ft"], ["estimated_budget", "Budget ₹"], ["exact_requirement", "Needs"], ["priority", "Priority", PRIORITIES], ["projects_handled", "Projects"], ["followup_date", "Next"], ["followup_time", "At"],
 ];
 
 export function CaptureProvider({ children }: { children: ReactNode }) {
@@ -68,7 +68,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const { data: lead } = useQuery({ queryKey: ["lead-row", about?.id], enabled: shown && !!about, queryFn: async () => { const { data, error } = await supabase.from("leads").select("*").eq("id", about!.id).single(); if (error) throw error; return data as any; } });
   const changes = useMemo(() => (lead ? changesFor(lead, text) : []), [lead, text]);
 
-  const named = !!(f.site_name.trim() || f.contact_name.trim() || f.architect_name.trim());
+  const named = !!(f.site_name.trim() || f.contact_name.trim() || f.architect_name.trim() || f.company_name.trim());
   const review = !listening && !!text.trim() && !typing;
   useEffect(() => { dialog.current?.scrollTo({ top: 0 }); }, [review, asking]);
   const save = async () => {
@@ -144,12 +144,12 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
                   </section>
                 ) : (
                   <section aria-label="Details" className="paper rounded-3xl px-5 py-2">
-                    {!fact("site_name") && !fact("contact_name") && !fact("architect_name") && <Row label="Name" value="" onChange={(v) => setTyped((t) => ({ ...t, contact_name: v }))} />}
-                    {FIELDS.filter(([k]) => fact(k) || k in typed).map(([k, label, options]) => <Row key={k} label={label} value={f[k]} options={options} type={k === "followup_date" ? "date" : k.includes("phone") ? "tel" : undefined} onChange={(v) => setTyped((t) => ({ ...t, [k]: v }))} />)}
+                    {!fact("site_name") && !fact("contact_name") && !fact("architect_name") && !fact("company_name") && <Row label="Name" value="" onChange={(v) => setTyped((t) => ({ ...t, contact_name: v }))} />}
+                    {FIELDS.filter(([k]) => fact(k) || k in typed).map(([k, label, options]) => <Row key={k} label={label} value={f[k]} options={options} type={k === "followup_date" ? "date" : k === "followup_time" ? "time" : k.includes("phone") ? "tel" : undefined} onChange={(v) => setTyped((t) => ({ ...t, [k]: v }))} />)}
                     {products.length > 0 && <div className="flex flex-wrap gap-2 py-3">{products.map((p) => <button key={p} type="button" aria-label={`Remove ${p}`} onClick={() => setPicks((x) => ({ ...x, [p]: false }))} className="flex min-h-10 items-center gap-1.5 rounded-full bg-secondary pl-3.5 pr-2.5 font-medium">{p}<X className="h-4 w-4 text-muted-foreground" /></button>)}</div>}
                   </section>)}
 
-                <details className="text-base"><summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">Your words</summary><textarea aria-label="What you said" rows={5} value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-2xl border border-input bg-card p-4 text-lg" /></details>
+                <details className="text-base"><summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">Your words, saved in full</summary><textarea aria-label="What you said" rows={5} value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-2xl border border-input bg-card p-4 text-lg" /></details>
                 {!about && !asking && (
                   <div className="grid grid-cols-3 gap-2 text-[0.95rem] font-medium">
                     <label className="flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-secondary"><Camera className="h-5 w-5" />{photos.length ? `${photos.length} photo${photos.length > 1 ? "s" : ""}` : "Photo"}<input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => { const got = Array.from(e.target.files ?? []); setPhotos((p) => [...p, ...got]); e.target.value = ""; }} /></label>
@@ -175,7 +175,7 @@ function Row({ label, value, onChange, options, type }: { label: string; value: 
     <label className="grid grid-cols-[6rem_1fr] items-center border-b border-border last:border-0 focus-within:border-foreground">
       <span className="text-muted-foreground">{label}</span>
       {options ? <select className={look} value={value} onChange={(e) => onChange(e.target.value)}><option value="">Not set</option>{options.map((o) => <option key={o}>{o}</option>)}</select>
-        : label === "Needs" || label === "Address" ? <textarea className={`${look} resize-none field-sizing-content`} rows={Math.min(5, Math.ceil(value.length / 20) || 1)} value={value} onChange={(e) => onChange(e.target.value)} />
+        : label === "Needs" || label === "Projects" || label === "Address" ? <textarea className={`${look} resize-none field-sizing-content`} rows={Math.min(5, Math.ceil(value.length / 20) || 1)} value={value} onChange={(e) => onChange(e.target.value)} />
         : <input className={look} type={type} value={value} onChange={(e) => onChange(e.target.value)} />}
     </label>
   );

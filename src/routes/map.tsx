@@ -1,5 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/layout/AppShell";
+import { useState } from "react";
+import { Sides } from "@/components/app/Sides";
+import { side, useCopied, WHICH } from "@/lib/fieldvoice";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,16 +15,18 @@ export const Route = createFileRoute("/map")({
 });
 
 function MapPage() {
-  const { data = [] } = useQuery({
-    queryKey: ["map-leads"],
+  const { data: copied } = useCopied(), [which, setWhich] = useState<"new" | "old">("new");
+  const { data = [] } = useQuery<any[]>({
+    queryKey: ["map-leads", which],
     queryFn: async () => {
-      const { data } = await supabase.from("leads").select("id,site_name,latitude,longitude,site_address,priority,status").not("latitude", "is", null);
+      const { data } = await side(supabase.from("leads").select(`id,site_name,latitude,longitude,site_address,priority,status,${WHICH[which]}` as any).not("latitude", "is", null), which);
       return data ?? [];
     },
   });
 
   return (
     <div className="space-y-3">
+      {!!copied?.size && <Sides value={which} onChange={setWhich} />}
       <p className="text-xs text-muted-foreground">Tap a pin to open in Google Maps for navigation.</p>
       {data.length === 0 && <p className="text-center text-muted-foreground py-10 text-sm">No geo-tagged leads yet.</p>}
       <ul className="space-y-2">

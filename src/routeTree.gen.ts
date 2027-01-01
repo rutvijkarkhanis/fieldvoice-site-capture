@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AddRouteImport } from './routes/add'
+import { Route as FieldvoiceRouteImport } from './routes/fieldvoice'
 import { Route as FollowupsRouteImport } from './routes/followups'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
@@ -29,6 +30,11 @@ const IndexRoute = IndexRouteImport.update({
 const AddRoute = AddRouteImport.update({
   id: '/add',
   path: '/add',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FieldvoiceRoute = FieldvoiceRouteImport.update({
+  id: '/fieldvoice',
+  path: '/fieldvoice',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FollowupsRoute = FollowupsRouteImport.update({
@@ -80,6 +86,7 @@ const MessagesIdEditRoute = MessagesIdEditRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/add': typeof AddRoute
+  '/fieldvoice': typeof FieldvoiceRoute
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
@@ -93,6 +100,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/add': typeof AddRoute
+  '/fieldvoice': typeof FieldvoiceRoute
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/add': typeof AddRoute
+  '/fieldvoice': typeof FieldvoiceRoute
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
@@ -122,6 +131,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/add'
+    | '/fieldvoice'
     | '/followups'
     | '/login'
     | '/map'
@@ -135,6 +145,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/add'
+    | '/fieldvoice'
     | '/followups'
     | '/login'
     | '/map'
@@ -148,6 +159,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/add'
+    | '/fieldvoice'
     | '/followups'
     | '/login'
     | '/map'
@@ -162,6 +174,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AddRoute: typeof AddRoute
+  FieldvoiceRoute: typeof FieldvoiceRoute
   FollowupsRoute: typeof FollowupsRoute
   LoginRoute: typeof LoginRoute
   MapRoute: typeof MapRoute
@@ -187,6 +200,13 @@ declare module '@tanstack/react-router' {
       path: '/add'
       fullPath: '/add'
       preLoaderRoute: typeof AddRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/fieldvoice': {
+      id: '/fieldvoice'
+      path: '/fieldvoice'
+      fullPath: '/fieldvoice'
+      preLoaderRoute: typeof FieldvoiceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/followups': {
@@ -258,6 +278,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AddRoute: AddRoute,
+  FieldvoiceRoute: FieldvoiceRoute,
   FollowupsRoute: FollowupsRoute,
   LoginRoute: LoginRoute,
   MapRoute: MapRoute,

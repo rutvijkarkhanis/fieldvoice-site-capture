@@ -22,3 +22,8 @@ it("the drawing: no one reached, dark; stage decides how much is built", () => {
   expect(n(towers(0))).toBe(0); expect(n(towers(0.5))).toBeGreaterThan(50); expect(n(towers(1))).toBeGreaterThan(n(towers(0.5)));
   expect(site(null, null).faces.every((f) => !f.glass && f.plan)).toBe(true); expect(site("Handover", 4).faces.every((f) => f.glass && !f.plan)).toBe(true); expect(JSON.stringify(site("RCC Structure", 400))).not.toMatch(/NaN|Infinity/);
 });
+it("leads copied from FieldVoice stay out of the day until a date is set here", () => {
+  const mark = { lead_id: "old", created_at: ago(1), activity_type: "Copied from FieldVoice" }, was = { ...F("old", "2026-06-01"), created_at: ago(200) };
+  expect(planDay([L("old", { priority: "Hot" })], [was], [mark], now)).toMatchObject({ turns: [], waiting: 0, done: 0, later: [], total: 1 });
+  const p = planDay([L("old")], [was, { ...F("old", "2027-01-05"), created_at: ago(0) }], [mark], now); expect(p.turns.map((t) => t.why)).toEqual(["You planned this for today"]);
+});

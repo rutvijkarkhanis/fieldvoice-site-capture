@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/layout/AppShell";
+import { Sides } from "@/components/app/Sides";
+import { side, useCopied, WHICH } from "@/lib/fieldvoice";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
@@ -58,12 +60,13 @@ function LeadsList() {
 
   const serverSort = sort === "score" || sort === "followup" ? "updated" : sort;
 
-  const queryKey = ["leads-paged", { q, filters, sort: serverSort }];
+  const { data: copied } = useCopied(), [which, setWhich] = useState<"new" | "old">("new");
+  const queryKey = ["leads-paged", { q, which, filters, sort: serverSort }];
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
-      let query = supabase.from("leads").select(LIST_COLS, { count: "exact" });
+      let query: any = side(supabase.from("leads").select(`${LIST_COLS},${WHICH[which]}` as any, { count: "exact" }), which);
 
       // Search
       const s = q.trim();
@@ -192,6 +195,7 @@ function LeadsList() {
 
   return (
     <div className="space-y-3">
+      {!!copied?.size && <div className="max-w-sm"><Sides value={which} onChange={setWhich} /></div>}
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />

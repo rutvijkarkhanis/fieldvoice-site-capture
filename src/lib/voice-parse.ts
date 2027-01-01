@@ -13,7 +13,7 @@ export type Spoken = {
   site_address?: string; landmark?: string; city?: string;
   project_type?: (typeof PROJECT_TYPES)[number]; project_size_sqft?: number; num_floors?: number; estimated_budget?: number;
   stage?: (typeof STAGES)[number]; status?: (typeof STATUSES)[number]; priority?: (typeof PRIORITIES)[number];
-  boq_status?: (typeof BOQ_STATUSES)[number]; followup_date?: string; exact_requirement?: string; notes?: string;
+  boq_status?: (typeof BOQ_STATUSES)[number]; followup_date?: string; followup_time?: string; projects_handled?: string; exact_requirement?: string; notes?: string;
   products: string[];
 };
 
@@ -57,7 +57,26 @@ export function spokenDate(text: string, now = new Date()): string | undefined {
   return undefined;
 }
 
+/** "morning at 11", "4:30 pm", "around 5" */
+const TIME = "(?:(?: ?,)? (?:in the )?(?:early )?(?:morning|afternoon|evening|night))?(?:(?: (?:at|around|about|by))+ \\d{1,2}(?:[:.]\\d{2})?(?: ?(?:[ap]\\.?m\\b\\.?|o'?clock))?(?: in the (?:morning|afternoon|evening))?| \\d{1,2}(?:[:.]\\d{2})? ?[ap]\\.?m\\b\\.?)?";
+/** The clock time in a piece of speech, as HH:MM. With no am or pm, 1 to 7 is taken as the afternoon. */
+export function spokenTime(text: string): string | undefined {
+  const s = text.toLowerCase(), m = s.match(/(?:\b(?:at|around|about|by) (\d{1,2})(?:[:.](\d{2}))?(?! ?(?:\d|days?|weeks?|months?|st\b|nd\b|rd\b|th\b))(?: ?([ap])\.?m)?|\b(\d{1,2})(?:[:.](\d{2}))? ?([ap])\.?m\b)/);
+  if (!m) return undefined;
+  let h = Number(m[1] ?? m[4]); const min = m[2] ?? m[5] ?? "00", half = m[3] ?? m[6] ?? (/morning/.test(s) ? "a" : /afternoon|evening|night/.test(s) ? "p" : h >= 8 && h < 12 ? "a" : "p");
+  if (h < 1 || Number(min) > 59 || h > 23) return undefined;
+  if (h <= 12) h = (h % 12) + (half === "p" ? 12 : 0);
+  return `${String(h).padStart(2, "0")}:${min}`;
+}
+
 // ------------------------------------------------------------------ vocabulary
+const SQFT = "(?:square (?:feet|foot|ft)|sq\\.? ?(?:feet|foot|ft)|sqft|(?:ft|feet)\\.? ?(?:²|\\^2|2(?!\\d))|square)(?![a-z])";
+const FIRM = "(?:designs?|designers|studios?|architects|associates|builders|developers|interiors|constructions?|infra(?:tech|structure)?|consultants|enterprises|industries|realty|estates|homes|ventures|group|projects|pvt\\.? ltd\\.?|private limited|limited|llp)";
+const PLAIN = "(?:i|we|he|she|they|it|this|that|there|the|a|an|my|our|his|her|their|one|two|three|four|five|many|some|few|both|other|another|new|old|big|all|no|and|or|but|so|with|from|for|of|to|at|in|on|by|is|was|are|were|has|have|had|need|needs|want|wants|do|does|doing|did|met|visited|spoke|spoken|called|call|talked|followed|went|just|today|yesterday|tomorrow|interior|exterior|residential|commercial|site|under|ongoing|current|multiple|several|hello|hi|ok|okay|yes|also|then|who|which|where|when|please|add|note|name|company|firm|architect|contractor|builder|working|looking|make|making|good|home|kitchen|final|structural|landscape)";
+const CAP = `(?:(?!(?:He|She|They|It|This|That|There|Who|What|Which|I|We|You|The|A|An|And|But|So|Then|Today|Yesterday|Tomorrow|Our|My|His|Her|Their|One|Site|Client|Owner|Architect|Contractor|Builder|Manager|Contact|POC|WhatsApp|Whatsapp|BOQ|TMT|ACP|WPC|RCC|PPE|Instagram|Facebook|Meta|Sector|Phase|Plot|Block|DLF|India|Diwali|Holi|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|Met|Visited|Spoke|Called|Went|Call|Meet|Sent|Need|Needs|Visit|Project|Projects|Budget|Delhi|Noida|Gurgaon|Gurugram|Bangalore|Bengaluru|Mumbai|Pune|Jaipur|Hyderabad|Chennai|Kolkata)\\b|${FIRM}\\b)[A-Z][A-Za-z'.]*)`.replace(FIRM, FIRM.replace(/(?<=[(|])([a-z])/g, (c) => `[${c}${c.toUpperCase()}]`));
+const PERSON = `(${CAP}(?: ${CAP}){0,2})(?![A-Za-z]| (?:${FIRM.replace(/(?<=[(|])([a-z])/g, (c) => `[${c}${c.toUpperCase()}]`)})\\b)`;
+const ROLE = "(?:the |a |an |our |my |their |main |site |purchase |project |interior )*(poc|p\\.? ?o\\.? ?c|point of contact|contact(?: person)?|owner|client|manager|supervisor|engineer|in ?charge|architect|designer|contractor|builder)".replace(/poc\|p/, "[Pp][Oo][Cc]|[Pp]").replace("? ?o", "? ?[Oo]").replace("? ?c|", "? ?[Cc]|");
+const ERRAND = "(?:call|give (?:him|her|them|[a-z]+) a (?:call|ring)|ring|meet|visit|speak|talk|follow[- ]?up|get back|connect|go|send|share)";
 const STAGE_WORDS: [string, (typeof STAGES)[number]][] = [
   ["excavation|digging", "Excavation"], ["foundation|plinth", "Foundation"], ["rcc(?: structure)?|structure|slab|casting", "RCC Structure"], ["brick ?work|block ?work", "Brickwork"],
   ["plaster(?:ing)?", "Plaster"], ["water ?proofing", "Waterproofing"], ["electrical(?: rough[- ]?in)?|wiring", "Electrical Rough-In"], ["plumbing(?: rough[- ]?in)?", "Plumbing Rough-In"],
@@ -85,10 +104,22 @@ const PATTERNS: [RegExp, (m: RegExpExecArray, o: Spoken, now: Date, t: string) =
     const d = m[0].replace(/\D/g, "").slice(-10);
     if (!o.contact_phone) o.contact_phone = d; else if (o.contact_phone !== d && !o.alternate_phone) o.alternate_phone = d;
   }],
-  [new RegExp(`\\b(?:(?:so |and |please |i(?: wi|')ll |i have to |need to |have to )*(?:follow(?:ing)?[- ]?up|call(?: (?:him|her|them))?(?: back)?|meet(?:ing)?(?: (?:him|her|them))?(?: again)?|remind me|visit(?: again)?|get back|connect(?: again)?)(?: (?:date|with|to|him|her|them|is|again|by))*(?: (?:on|for|by|at))?(?: the)?) (${WHEN})\\b`, "gi"), (m, o, now) => { const d = spokenDate(m[1], now); if (d) o.followup_date = d; }],
+  [new RegExp(`\\b(?:(?:so |and |please |i(?: wi|')ll |i have to |need to |have to |(?:i )?am (?:supposed|going) to |should |must )*(?:follow(?:ing)?[- ]?up|(?:a )?call(?: back)?|call(?: (?:him|her|them|(?!(?:was|is|has|had|went|from|today|tomorrow|dropped|ended|done|cut|made|connected|got|not|didn|log|list)\\b)[a-z]+(?: [a-z]+)?))?(?: back)?|give (?:him|her|them|[a-z]+) a (?:call|ring)|(?:speak|talk|ring|meet|meeting)(?: (?:(?:to|with) )?(?:him|her|them|[a-z]+))?(?: again)?|remind me|visit(?: again)?|get back|connect(?: again)?)(?: (?:date|with|to|him|her|them|is|again|by|back|scheduled|fixed))*${TIME}(?: (?:on|for|by|at))?(?: the)?) (${WHEN})${TIME}(?![a-z])`, "gi"), setNext],
+  [new RegExp(`\\b(${WHEN})${TIME},? (?:i|we)(?: (?:have|need|want|am supposed|are supposed|am going|plan) to| will|'ll| should| must)(?: [a-z]+)? ${ERRAND}\\b(?!(?: [a-z]+){0,3}${TIME} ${WHEN})`, "gi"), setNext],
+  [new RegExp(`\\b${PERSON}(?: (?:is|was|will be)|'s) (?=${ROLE}\\b)`, "g"), (m, o) => {
+    const k = /architect|designer/.test(m[2]) ? "architect_name" : /contractor|builder/.test(m[2]) ? "contractor_name" : "contact_name"; if (!o[k]) o[k] = m[1];
+  }],
+  [new RegExp(`\\b(?:[Ff]ollowed[- ]up|[Ss]poken|[Cc]onnected|(?:[Hh]ad|[Hh]aving) a (?:call|meeting|chat|word)|[Cc]all|[Mm]eeting) with (?:them |the team |their team )?(?:with )?${PERSON}`, "g"), (m, o) => { if (!o.contact_name) o.contact_name = m[1]; }],
+  // "Simran is handling this", "Meera said", "Divya from Urban Nest called", "sent WhatsApp to Neeraj Bhatia"
+  [new RegExp(`(?<!\\b(?:from|of|at|visited|called|[Aa]rchitect|[Cc]ontractor|[Bb]uilder|with|to|[Mm]et) (?:${CAP} ){0,2})\\b${PERSON}(?= (?:(?:is|was) (?:handling|looking after|managing|in charge|taking care)|(?:has |had )?(?:said|says|told|asked|called|confirmed|replied|mentioned|wants|needs)\\b|(?:from|of|at) [A-Z]))`, "g"), (m, o) => { if (!o.contact_name) o.contact_name = m[1]; }],
+  [new RegExp(`\\b(?:[Ss]ent|[Ss]hared|[Gg]ave|[Mm]essaged|[Tt]exted|[Ww]hats[Aa]pped|[Ee]mailed)(?: (?:a |the |our )?[A-Za-z]+){0,2}? (?:to |with )?${PERSON}`, "g"), (m, o) => { if (!o.contact_name && !/^(?:WhatsApp|BOQ|TMT|ACP|WPC|PPE|RCC|I)$/i.test(m[1].split(" ")[0])) o.contact_name = m[1]; }],
+  [/\b(?:poc|p\.? ?o\.? ?c\.?|point of contact)(?: (?:there|here|for (?:this|them|the site)))?(?: name)? (?:is|was|name is)? ?((?!(?:there|here|is|was|for|and|i|he|she|they|his|her|number|not|at|in)\b)[a-z]+(?: (?!(?:and|her|his|she|he|they|i|is|was|number|phone|mobile|from|who|at|in|on|will|has|have|they|we|for|today|tomorrow|call|said|wants?|needs?|give|one|two|three|please|so|but|phone|contact|met|followed|there|again|next|with|whose|budget|stage|address|number|meet|visit|send|also|then)\b)[a-z]+)?)/gi, (m, o) => { if (!o.contact_name) o.contact_name = titled(m[1]); }],
+  [new RegExp(`(?<!\\b(?:visited|visited the|site|name|name is|called|project|from|for|at|near|opposite|to the|owner of|is|architect|contractor|builder|firm|company) )(?:^|(?<=[,.;?!] )|\\b(?=[A-Z]))((?:(?!${PLAIN}\\b)[a-z][\\w&.'-]* ){1,3}?${FIRM}(?: ${FIRM})*)(?![\\w])`, "gi"), (m, o, _n, t) => {
+    const w = m[1].split(" "), first = m.index === 0 || /[,.;?!] $/.test(t.slice(0, m.index)); if (!o.company_name && (first || /^[A-Z]/.test(w[0]))) o.company_name = titled(m[1]);
+  }],
   [new RegExp(`\\bbudget(?: (?:is|of|around|about|approximately|roughly|near|nearly|rs|rupees))*[\\s₹:]*(${NUM})\\s*(lakhs?|lacs?|crores?|cr|thousand|k)?(?: rupees)?\\b`, "gi"), (m, o) => { o.estimated_budget = money(m[1], m[2]); }],
   [new RegExp(`(?:₹\\s*)?\\b(${NUM})\\s*(lakhs?|lacs?|crores?|cr)(?: rupees)? (?:ka )?budget\\b`, "gi"), (m, o) => { o.estimated_budget = money(m[1], m[2]); }],
-  [new RegExp(`\\b(?:(?:size|area|plot|built[- ]?up)(?: (?:is|of|around|about|area))* )?(${NUM}) (?:square (?:feet|foot|ft)|sq\\.? ?(?:feet|ft)|sqft)\\b`, "gi"), (m, o) => { o.project_size_sqft = Math.round(num(m[1])); }],
+  [new RegExp(`\\b(?:(?:size|area|plot|built[- ]?up)(?: (?:is|of|around|about|area))* )?(${NUM}) ?${SQFT}`, "gi"), (m, o) => { o.project_size_sqft = Math.round(num(m[1])); }],
   [new RegExp(`\\b(${NUM})[- ](?:floors?|store?ys?|storied)\\b`, "gi"), (m, o) => { o.num_floors = num(m[1]); }],
   [/\b(?:g|ground)\s*(?:\+|plus)\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (m, o) => { o.num_floors = 1 + num(m[1]); }],
   [new RegExp(`\\b(?:(?:current |construction )?stage(?: (?:is|of|at))*|(?:they(?: a|')re |it(?: i|')s |site is |currently |now |right now )+(?:at|in|on|doing)(?: the)?) (${ANY_STAGE})(?: (?:stage|work))?\\b`, "gi"), setStage],
@@ -104,13 +135,25 @@ const PATTERNS: [RegExp, (m: RegExpExecArray, o: Spoken, now: Date, t: string) =
   [/\b(?:order (?:is )?(?:confirmed|received|placed)|deal (?:is )?(?:closed|done|won)|(?:lead|client) (?:is )?converted|(?:has |have )?placed (?:the |an )?order)\b/gi, (m, o, _n, t) => { if (!negated(t, m.index)) o.status = "Converted"; }],
   [/\b(?:not interested(?: anymore)?|(?:lead|deal) (?:is )?lost|lost the (?:lead|deal)|(?:bought|purchased|buying) from (?:someone|somewhere|somebody) else)\b/gi, (_m, o) => { o.status = "Lost"; }],
 ];
+function setNext(m: RegExpExecArray, o: Spoken, now: Date) { const d = spokenDate(m[1], now); if (d) { o.followup_date = d; const at = spokenTime(m[0].replace(m[1], " ")); if (at) o.followup_time = at; else delete o.followup_time; } }
+/** Several projects in one breath: kept together in words, because a lead has room for only one size and one address. */
+function setProjects(t: string, o: Spoken) {
+  const count = t.match(new RegExp(`\\b(${NUM}|couple of)(?: (?:ongoing|running|current|new|live|big|small|more|different|upcoming))* (?:projects|sites)\\b`, "i")), pair = t.match(new RegExp(`\\b(${NUM})(?: ?${SQFT})? and (?:another|the other|the second|other)(?: one| project)?(?: is| was| of)* (${NUM}) ?${SQFT}`, "i"));
+  const sizes = [...new Set([...(pair ? [num(pair[1]), num(pair[2])] : []), ...[...t.matchAll(new RegExp(`\\b(${NUM}) ?${SQFT}`, "gi"))].map((m) => num(m[1]))])].filter((n) => n >= 50);
+  const n = count ? (/couple/i.test(count[1]) ? 2 : num(count[1])) : pair ? 2 : 0; if (n < 2) return;
+  const one = t.match(new RegExp(`\\b((?:i (?:think|believe|guess)|maybe|probably|perhaps|not sure)\\b[^.,;]{0,15})?\\bone of (?:them|these|those|the projects|the sites)\\b[^.,;]{0,25}?\\b(${CITIES.join("|")})\\b`, "i"));
+  const area = sizes.map((x) => `${x.toLocaleString("en-IN")} sq ft`), city = one && CITIES.find((c) => c.toLowerCase() === one[2].toLowerCase());
+  o.projects_handled = [n !== area.length && `${n} projects`, area.length && area.join(" and "), city && `one ${one![1] ? "probably " : ""}in ${city}`].filter(Boolean).join(", ");
+  if (sizes.length > 1) delete o.project_size_sqft;
+  if (city) { delete o.city; if (o.site_address === city) delete o.site_address; }
+}
 function setStage(m: RegExpExecArray, o: Spoken) { const hit = STAGE_WORDS.find(([w]) => new RegExp(`^(?:${w})$`, "i").test(m[1])); if (hit) o.stage = hit[1]; }
 
 const LABELS: [Key, RegExp][] = [
   ["site_name", /\b(?:site name is|site name|site is called|site called|name of the site is|project name is|project name|project is called|project called|(?:i |we )?(?:just )?visited(?: the)?(?: site (?:of|called|at))?|(?:he is |she is )?(?:the )?owner of(?= (?!the site|this|that|a )))(?=\s|$)/gi],
   ["architect_name", /\b(?:(?:the |their |his |an )?architect(?:'s)?(?: name)?(?: is| was)?)\b(?! visit)/gi],
   ["contractor_name", /\b(?:(?:the |their |his |a )?(?:contractor|builder|thekedar)(?:'s)?(?: name)?(?: is| was)?)\b/gi],
-  ["contact_name", /\b(?:(?:i |we )?(?:just )?(?:met with|met|spoke (?:to|with)|talked (?:to|with)|called)(?: (?:the )?(?:owner|client|manager|purchase manager|supervisor|site engineer))?|(?:his|her|contact(?: person)?|client|owner|customer)(?:'s)? name(?: is)?|contact person(?: is)?|contact(?= (?!number|no\b|person|details?|name|him|her|them|me|us|is|will|was|to|with|again|back|on)[a-z])|owner is|client is|name is|name|this is)\b/gi],
+  ["contact_name", /\b(?:(?:i |we )?(?:just )?(?:met with|met|spoke (?:to|with)|talked (?:to|with)|called)(?: (?:the )?(?:owner|client|manager|purchase manager|supervisor|site engineer))?|(?:his|her|contact(?: person)?|client|owner|customer)(?:'s)? name(?: is)?|contact person(?: (?:is|was))?|contact(?= (?!number|no\b|person|details?|name|him|her|them|me|us|is|will|was|to|with|again|back|on)[a-z])|owner is|(?:client|customer|manager|supervisor|site engineer) (?:is|was)|name (?:is|was)|name|this is)\b/gi],
   ["company_name", /\b(?:(?:his |her |their )?(?:company|firm)(?: name)?(?: is)?|works (?:at|for|with)|from(?= (?!the |a |an |his |her |today|tomorrow|now|next|us|me|my |instagram|facebook|meta|someone|somewhere)))\b/gi],
   ["contact_phone", /\b(?:(?:mobile|phone|contact|whatsapp)(?: number)?(?: is)?|number is)\b/gi],
   ["landmark", /\b(?:landmark(?: is)?|near(?:by)?(?= (?!future))|opposite|next to)\b/gi],
@@ -121,11 +164,11 @@ const LABELS: [Key, RegExp][] = [
 ];
 const NAME_KEYS = new Set<Key>(["contact_name", "architect_name", "contractor_name", "company_name", "city"]);
 /** A name ends where ordinary speech starts again. */
-const NAME_END = /\s*(?:[,.;?!]|\b(?:and|who|whose|he|she|they|is|was|are|at|on|for|about|said|says|told|today|yesterday|regarding|again|but|so|because|has|have|had|will|wants?|needs?|works?|there|here|in|i|we)\b)/i;
+const NAME_END = /\s*(?:[,.;?!]|\b(?:and|who|whose|he|she|they|his|her|their|is|was|are|at|on|for|about|said|says|told|today|yesterday|regarding|again|but|so|because|has|have|had|will|wants?|needs?|works?|there|here|in|i|we)\b)/i;
 const NOT_A_NAME = /^(?:the|a|an|him|her|them|his|their|site|today|yesterday|tomorrow|me|us|it|this|that|again|visit|office|number|of|to|with|person|myself|someone|somebody|nobody)$/i;
-const TRAIL = /[\s,.;:-]+(?:and|also|then|plus|the|a|an|his|her|their|he|she|they|i|we|so|is|who is|with|in|at)?\s*$/i;
+const TRAIL = /[\s,.;:-]+(?:and|also|then|plus|the|a|an|his|her|their|he|she|they|i|we|so|is|who is|with|in|at|for)?\s*$/i;
 const tidy = (s: string) => { let t = s.replace(/^[\s,.;:-]+/, "").replace(/\s+/g, " ").trim(), p; do { p = t; t = (t + " ").replace(TRAIL, "").trim(); } while (t !== p); return t; };
-const titled = (s: string) => s.replace(/(^|\s)([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
+const titled = (s: string): string => s.replace(/(^|\s)([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
 
 export function parseVoice(text: string, now = new Date()): Spoken {
   const out: Spoken = { products: [] };
@@ -164,6 +207,7 @@ export function parseVoice(text: string, now = new Date()): Spoken {
   });
   if (!out.city) out.city = CITIES.find((c) => new RegExp(`\\b${c}\\b`, "i").test(t));
   if (out.city && !out.site_address) out.site_address = out.city;
+  setProjects(t, out);
 
   const withoutStage = t.replace(new RegExp(`\\b(?:${ANY_STAGE}) (?:stage|work|is going on|going on|in progress)\\b|\\bstage (?:is )?(?:at )?(?:${ANY_STAGE})\\b`, "gi"), " ");
   for (const [re, p] of PRODUCT_WORDS) if (re.test(withoutStage)) out.products.push(p);

@@ -4,11 +4,14 @@ import { compressImage } from "./image-utils";
 import { isoDay, type Source } from "./voice-parse";
 
 /** Sets the next follow-up and closes the ones that were due. Safe to repeat after a failure: the same date is not added twice. */
-export async function setNextFollowUp(leadId: string, userId: string, date: string | null, note: string | null) {
+export async function setNextFollowUp(leadId: string, userId: string, date: string | null, note: string | null, time: string | null = null) {
   const old = await supabase.from("followups").select("id,due_date").eq("lead_id", leadId).eq("status", "Pending");
   if (old.error) throw old.error;
   if (date && !old.data.some((f) => f.due_date === date)) {
-    const { error } = await supabase.from("followups").insert({ lead_id: leadId, user_id: userId, due_date: date, reminder_notes: note });
+    const { error } = await supabase.from("followups").insert({ lead_id: leadId, user_id: userId, due_date: date, due_time: time, reminder_notes: note });
+    if (error) throw error;
+  } else if (date && time) {
+    const { error } = await supabase.from("followups").update({ due_time: time }).eq("lead_id", leadId).eq("status", "Pending").eq("due_date", date);
     if (error) throw error;
   }
   const done = old.data.filter((f) => !date || (f.due_date <= isoDay(new Date()) && f.due_date !== date)).map((f) => f.id);
@@ -39,8 +42,8 @@ export async function log(leadId: string, userId: string, activity_type: string,
 export async function saveUpdate(leadId: string, userId: string, text: string, changes: Change[]) {
   const patch = Object.assign({}, ...changes.map((c) => c.patch ?? {}));
   if (Object.keys(patch).length) await patchLead(leadId, patch);
-  const date = changes.find((c) => c.date)?.date;
-  if (date) await setNextFollowUp(leadId, userId, date, text.trim().slice(0, 300));
+  const next = changes.find((c) => c.date);
+  if (next?.date) await setNextFollowUp(leadId, userId, next.date, text.trim().slice(0, 300), next.time ?? null);
   await log(leadId, userId, "Voice update", changes.map((c) => `${c.label}: ${c.value}`).join(" · ") || null, text.trim());
 }
 
@@ -56,10 +59,10 @@ export async function addPhotos(leadId: string, userId: string, files: File[]): 
   return failed;
 }
 
-export type LeadForm = Record<"site_name" | "contact_name" | "contact_phone" | "alternate_phone" | "company_name" | "architect_name" | "contractor_name" | "boq_status" | "site_address" | "landmark" | "latitude" | "longitude" | "project_type" | "project_size_sqft" | "num_floors" | "estimated_budget" | "expected_completion" | "stage" | "status" | "priority" | "notes" | "exact_requirement" | "followup_date" | "city" | "projects_handled", string>;
+export type LeadForm = Record<"site_name" | "contact_name" | "contact_phone" | "alternate_phone" | "company_name" | "architect_name" | "contractor_name" | "boq_status" | "site_address" | "landmark" | "latitude" | "longitude" | "project_type" | "project_size_sqft" | "num_floors" | "estimated_budget" | "expected_completion" | "stage" | "status" | "priority" | "notes" | "exact_requirement" | "followup_date" | "followup_time" | "city" | "projects_handled", string>;
 export const emptyLead: LeadForm = {
   site_name: "", contact_name: "", contact_phone: "", alternate_phone: "", company_name: "", architect_name: "", contractor_name: "", boq_status: "Not Offered", site_address: "", landmark: "", latitude: "", longitude: "",
-  project_type: "", project_size_sqft: "", num_floors: "", estimated_budget: "", expected_completion: "", stage: "", status: "New", priority: "Warm", notes: "", exact_requirement: "", followup_date: "", city: "", projects_handled: "",
+  project_type: "", project_size_sqft: "", num_floors: "", estimated_budget: "", expected_completion: "", stage: "", status: "New", priority: "Warm", notes: "", exact_requirement: "", followup_date: "", followup_time: "", city: "", projects_handled: "",
 };
 /** Spoken values, then anything corrected by hand on top. */
 export function toForm(spoken: object, typed: Partial<LeadForm>, source: Source): LeadForm {
@@ -74,11 +77,11 @@ export function toForm(spoken: object, typed: Partial<LeadForm>, source: Source)
 export async function saveLead(f: LeadForm, source: Source, products: string[], photos: File[], transcript: string, userId: string): Promise<{ id: string; missed: string[] }> {
   const num = (s: string) => (s && Number.isFinite(Number(s)) ? Number(s) : null), txt = (s: string) => s.trim() || null;
   const payload: any = {
-    owner_id: userId, site_name: txt(f.site_name) ?? txt(f.contact_name) ?? txt(f.architect_name) ?? "Untitled", contact_name: txt(f.contact_name) ?? (source === "Architect Visit" ? txt(f.architect_name) : null),
+    owner_id: userId, site_name: txt(f.site_name) ?? txt(f.company_name) ?? txt(f.contact_name) ?? txt(f.architect_name) ?? "Untitled", contact_name: txt(f.contact_name) ?? (source === "Architect Visit" ? txt(f.architect_name) : null),
     contact_phone: txt(f.contact_phone), alternate_phone: txt(f.alternate_phone), company_name: txt(f.company_name), architect_name: txt(f.architect_name), contractor_name: txt(f.contractor_name), lead_type: source, boq_status: f.boq_status || null,
     site_address: txt(f.site_address) ?? txt(f.city), landmark: txt(f.landmark), latitude: num(f.latitude), longitude: num(f.longitude), project_type: f.project_type || null, project_size_sqft: num(f.project_size_sqft), num_floors: num(f.num_floors),
     estimated_budget: num(f.estimated_budget), expected_completion: f.expected_completion || null, stage: f.stage || null, status: f.status, priority: f.priority, exact_requirement: txt(f.exact_requirement),
-    notes: [f.notes.trim(), f.projects_handled ? `Projects handled: ${f.projects_handled}` : ""].filter(Boolean).join("\n") || null,
+    notes: [f.notes.trim(), f.projects_handled ? `Projects: ${f.projects_handled}` : ""].filter(Boolean).join("\n") || null,
   };
   const { data: lead, error } = await supabase.from("leads").insert(payload).select("id").single();
   if (error) throw error;
@@ -86,6 +89,6 @@ export async function saveLead(f: LeadForm, source: Source, products: string[], 
   if (products.length) check("the products", (await supabase.from("lead_products").insert(products.map((product) => ({ lead_id: lead.id, product })))).error);
   if (photos.length) { const n = await addPhotos(lead.id, userId, photos); check(`${n} photo${n > 1 ? "s" : ""}`, n || null); }
   check("your spoken words", (await supabase.from("activities").insert({ lead_id: lead.id, user_id: userId, activity_type: source, notes: txt(f.notes), transcript: txt(transcript) })).error);
-  if (f.followup_date) check("the follow-up date", (await supabase.from("followups").insert({ lead_id: lead.id, user_id: userId, due_date: f.followup_date, reminder_notes: null })).error);
+  if (f.followup_date) check("the follow-up date", (await supabase.from("followups").insert({ lead_id: lead.id, user_id: userId, due_date: f.followup_date, due_time: f.followup_time || null, reminder_notes: null })).error);
   return { id: lead.id, missed };
 }

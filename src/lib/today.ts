@@ -15,9 +15,14 @@ export async function every<T>(page: (from: number, to: number) => PromiseLike<{
   for (let from = 0; ; from += 1000) { const { data, error } = await page(from, from + 999); if (error) throw error; const d = (data ?? []) as T[]; all.push(...d); if (d.length < 1000) return all; }
 }
 
-type Fu = { lead_id: string; due_date: string; due_time: string | null; reminder_notes: string | null };
+type Fu = { lead_id: string; due_date: string; due_time: string | null; reminder_notes: string | null; created_at?: string };
 type Act = { lead_id: string; created_at: string; activity_type: string };
-export function planDay(leads: Lead[], followups: Fu[], acts: Act[], now = new Date()) {
+export const COPIED = "Copied from FieldVoice";
+export function planDay(everyone: Lead[], dates: Fu[], log: Act[], now = new Date()) {
+  // Leads copied from FieldVoice stay out of the day until a date is set for them here.
+  const copied = new Map(log.filter((a) => a.activity_type === COPIED).map((a) => [a.lead_id, a.created_at])), acts = log.filter((a) => a.activity_type !== COPIED);
+  const followups = dates.filter((f) => !copied.has(f.lead_id) || Date.parse(f.created_at ?? "") > Date.parse(copied.get(f.lead_id)!)), dated = new Set(followups.map((f) => f.lead_id));
+  const leads = everyone.filter((l) => !copied.has(l.id) || dated.has(l.id));
   const today = isoDay(now), by = new Map(leads.map((l) => [l.id, l])), last = new Map<string, string>(), reached = new Set<string>();
   for (const a of acts) { if (!last.has(a.lead_id) || a.created_at > last.get(a.lead_id)!) last.set(a.lead_id, a.created_at); if (isoDay(new Date(a.created_at)) === today && a.activity_type !== "Status change") reached.add(a.lead_id); }
   const next = new Map<string, Fu>(); for (const f of [...followups].sort((a, b) => (a.due_date + (a.due_time ?? "")).localeCompare(b.due_date + (b.due_time ?? "")))) if (by.has(f.lead_id) && !next.has(f.lead_id)) next.set(f.lead_id, f);
@@ -32,13 +37,13 @@ export function planDay(leads: Lead[], followups: Fu[], acts: Act[], now = new D
   quiet.sort((a, b) => heat(a.lead) - heat(b.lead) || b.d - a.d);
   const room = Math.max(0, DAY - due.length), later = [...next].filter(([, f]) => f.due_date > today).map(([id, f]) => ({ lead: by.get(id)!, date: f.due_date }));
   const dueIds = new Set(due.map((t) => t.lead.id));
-  return { turns: [...due, ...quiet.slice(0, room)], waiting: Math.max(0, quiet.length - room), done: [...reached].filter((id) => !dueIds.has(id)).length, later, total: leads.length };
+  return { turns: [...due, ...quiet.slice(0, room)], waiting: Math.max(0, quiet.length - room), done: [...reached].filter((id) => !dueIds.has(id)).length, later, total: everyone.length };
 }
 
 export async function loadDay() {
   const [leads, followups, acts] = await Promise.all([
     every<Lead>((a, b) => supabase.from("leads").select(LEAD).order("id").range(a, b)),
-    every<Fu>((a, b) => supabase.from("followups").select("id, lead_id, due_date, due_time, reminder_notes").eq("status", "Pending").order("due_date").order("id").range(a, b)),
+    every<Fu>((a, b) => supabase.from("followups").select("id, lead_id, due_date, due_time, reminder_notes, created_at").eq("status", "Pending").order("due_date").order("id").range(a, b)),
     every<Act>((a, b) => supabase.from("activities").select("id, lead_id, created_at, activity_type").order("created_at", { ascending: false }).order("id").range(a, b)),
   ]);
   return planDay(leads, followups, acts);

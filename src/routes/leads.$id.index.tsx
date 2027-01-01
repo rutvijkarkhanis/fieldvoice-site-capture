@@ -17,7 +17,7 @@ import { addDays, boqOffer, followUpMessage } from "@/lib/follow-up";
 import { MessagePicker } from "@/components/app/MessagePicker";
 import { fill, gapAfter, useMessageFor, type Saved } from "@/lib/saved-messages";
 import { addPhotos, log, moveFollowUp, patchLead } from "@/lib/lead-actions";
-import { callName } from "@/lib/today";
+import { callName, COPIED } from "@/lib/today";
 import { phoneIntl } from "@/lib/voice-parse";
 import { cn } from "@/lib/utils";
 
@@ -37,13 +37,13 @@ function Detail() {
     queryFn: async () => {
       const [l, p, ph, a, f] = await Promise.all([
         supabase.from("leads").select("*").eq("id", id).single(), supabase.from("lead_products").select("product").eq("lead_id", id), supabase.from("photos").select("id, image_url").eq("lead_id", id).order("created_at", { ascending: false }),
-        supabase.from("activities").select("*").eq("lead_id", id).order("created_at", { ascending: false }), supabase.from("followups").select("due_date").eq("lead_id", id).eq("status", "Pending").order("due_date").limit(1)]);
+        supabase.from("activities").select("*").eq("lead_id", id).order("created_at", { ascending: false }), supabase.from("followups").select("due_date, due_time").eq("lead_id", id).eq("status", "Pending").order("due_date").limit(1)]);
       for (const r of [l, p, ph, a, f]) if (r.error) throw r.error;
-      return { lead: l.data as any, products: p.data!.map((x) => x.product), photos: ph.data!, acts: a.data!, next: f.data![0]?.due_date ?? "" };
+      return { lead: l.data as any, products: p.data!.map((x) => x.product), photos: ph.data!, acts: a.data!, next: f.data![0]?.due_date ?? "", nextAt: f.data![0]?.due_time ?? null };
     },
   });
   const l = data?.lead, name = l ? callName(l) : "";
-  const m = useMessageFor(l ?? { id, status: "" }, data ? Math.floor((Date.now() - new Date(data.acts[0]?.created_at ?? l.created_at).getTime()) / 864e5) : 0);
+  const m = useMessageFor(l ?? { id, status: "" }, data ? Math.floor((Date.now() - new Date(data.acts.find((a) => a.activity_type !== COPIED)?.created_at ?? l.created_at).getTime()) / 864e5) : 0);
   const use = (x?: Saved) => { setSaved(x); setWrite(x ? fill(x.body, l) : followUpMessage(l)); };
   useEffect(() => { if (name) here({ id, name }); return () => here(null); }, [id, name, here]);
   if (!data) return <div className="grid min-h-screen place-content-center gap-3 text-center">{error ? <><p role="alert" className="text-xl">Couldn't open this person.</p><button className="min-h-12 underline" onClick={() => refetch()}>Try again</button></> : <p className="text-muted-foreground">Opening…</p>}</div>;
@@ -59,7 +59,7 @@ function Detail() {
         <button type="button" aria-label="Back" onClick={() => (window.history.length > 1 ? router.history.back() : router.navigate({ to: "/leads" }))} className="-ml-3 grid h-12 w-12 place-items-center rounded-full"><ArrowLeft className="h-6 w-6" /></button>
         <div className="mx-auto h-52 w-full"><SiteDrawing stage={l.stage} floors={l.num_floors} className="h-full w-full" /></div>
         <h1 className="relative mt-3 break-words text-[2.6rem] leading-[1.03]">{name}</h1>
-        <p className="mt-2 text-lg text-muted-foreground">{[l.stage ?? "Stage not known yet", l.priority === "Hot" && "Hot"].filter(Boolean).join(", ")}</p>
+        <p className="mt-2 text-lg text-muted-foreground">{[l.company_name !== name && l.company_name, l.stage ?? "Stage not known yet", l.priority === "Hot" && "Hot", data.acts.some((a) => a.activity_type === COPIED) && "from FieldVoice"].filter(Boolean).join(", ")}</p>
       </header>
       <div className="space-y-8 px-4">
         {opened && opened.lead === id ? <Outcome key={opened.kind} o={opened} /> : (
@@ -81,7 +81,7 @@ function Detail() {
           <ol className="flex gap-1.5">{PATH.map((s, i) => <li key={s} className="flex-1"><button type="button" disabled={busy} aria-current={l.status === s ? "step" : undefined} aria-label={s} onClick={() => setStatus(s)} className="w-full pb-1 pt-3 text-left"><span className={cn("block h-2.5 rounded-full", at >= i ? "bg-primary" : "bg-secondary")} /><span className={cn("mt-2 block text-sm", l.status === s ? "font-semibold" : "text-muted-foreground")}>{SHORT[s] ?? s}</span></button></li>)}</ol>
           <dl className="mt-3 divide-y divide-border text-lg">
             {at < 0 && <div className="flex min-h-14 items-center justify-between"><dt className="text-muted-foreground">Now</dt><dd className="font-semibold">{l.status}</dd></div>}
-            <label className="flex min-h-14 items-center justify-between gap-3"><span className="text-muted-foreground">Speak next</span><input type="date" aria-label="Speak next" disabled={busy} value={data.next} onChange={(e) => { const d = e.target.value; if (d && user) act(() => moveFollowUp(id, user.id, d), format(parseISO(d), "EEEE d MMM")); }} className="min-h-11 bg-transparent text-right font-semibold" /></label>
+            <label className="flex min-h-14 items-center justify-between gap-3"><span className="text-muted-foreground">Speak next{data.nextAt ? `, ${format(parseISO(`2000-01-01T${data.nextAt}`), "h:mm a")}` : ""}</span><input type="date" aria-label="Speak next" disabled={busy} value={data.next} onChange={(e) => { const d = e.target.value; if (d && user) act(() => moveFollowUp(id, user.id, d), format(parseISO(d), "EEEE d MMM")); }} className="min-h-11 bg-transparent text-right font-semibold" /></label>
             <label className="flex min-h-14 items-center justify-between gap-3"><span className="text-muted-foreground">BOQ</span><select aria-label="BOQ" disabled={busy} value={l.boq_status ?? "Not Offered"} onChange={(e) => { const v = e.target.value; act(() => patchLead(id, { boq_status: v }), `BOQ: ${v}`); }} className="min-h-11 bg-transparent text-right font-semibold">{BOQ_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
             <label className="flex min-h-14 items-center justify-between gap-3"><span className="text-muted-foreground">Not going ahead?</span><select aria-label="Other status" disabled={busy} value={at < 0 ? l.status : ""} onChange={(e) => e.target.value && setStatus(e.target.value)} className="min-h-11 bg-transparent text-right font-semibold"><option value="">No change</option>{STATUSES.filter((s) => !(PATH as readonly string[]).includes(s)).map((s) => <option key={s}>{s}</option>)}</select></label>
           </dl>
@@ -90,7 +90,7 @@ function Detail() {
         {(l.exact_requirement || data.products.length > 0) && <section><h2 className="text-2xl">What they need</h2>{l.exact_requirement && <p className="mt-2 whitespace-pre-wrap text-xl leading-snug">{l.exact_requirement}</p>}{data.products.length > 0 && <p className="mt-2 text-lg text-muted-foreground">{data.products.join(", ")}</p>}</section>}
         {data.photos.length > 0 && <section aria-label="Photos" className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 [scrollbar-width:none]">{data.photos.map((p) => <a key={p.id} href={p.image_url} target="_blank" rel="noreferrer" className="h-52 w-40 shrink-0 snap-start overflow-hidden rounded-2xl bg-card"><img src={p.image_url} alt="Site" loading="lazy" className="h-full w-full object-cover" /></a>)}</section>}
         <section><h2 className="text-2xl">So far</h2>
-          {data.acts.length === 0 ? <p className="mt-2 text-lg text-muted-foreground">Nothing yet.</p> : <ol className="mt-1 divide-y divide-border">{data.acts.map((a) => <li key={a.id} className="py-4"><p className="text-muted-foreground">{format(new Date(a.created_at), "d MMM, h:mm a")}, {a.activity_type.toLowerCase()}</p>{a.transcript && <p className="mt-1 text-lg leading-snug">{a.transcript}</p>}{a.notes && <p className={cn("mt-1 whitespace-pre-wrap", a.transcript ? "text-muted-foreground" : "text-lg leading-snug")}>{a.notes}</p>}</li>)}</ol>}
+          {data.acts.length === 0 ? <p className="mt-2 text-lg text-muted-foreground">Nothing yet.</p> : <ol className="mt-1 divide-y divide-border">{data.acts.map((a) => <li key={a.id} className="py-4"><p className="text-muted-foreground">{format(new Date(a.created_at), "d MMM, h:mm a")}, {(a.activity_type === COPIED ? "copied from FieldVoice" : a.activity_type.toLowerCase())}</p>{a.transcript && <p className="mt-1 text-lg leading-snug">{a.transcript}</p>}{a.notes && <p className={cn("mt-1 whitespace-pre-wrap", a.transcript ? "text-muted-foreground" : "text-lg leading-snug")}>{a.notes}</p>}</li>)}</ol>}
         </section>
         <section><div className="flex items-baseline justify-between"><h2 className="text-2xl">Details</h2><Link to="/leads/$id/edit" params={{ id }} className="flex min-h-11 items-center underline underline-offset-4">Edit</Link></div>
           <dl className="divide-y divide-border">{facts.map(([k, v]) => <div key={k as string} className="grid grid-cols-[7rem_1fr] py-3 text-lg"><dt className="text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap break-words">{v}</dd></div>)}</dl>
