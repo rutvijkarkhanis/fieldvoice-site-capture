@@ -57,7 +57,7 @@ function RootComponent() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <Outlet />
-          <Toaster />
+          <Toaster theme="dark" position="top-center" offset={{ top: "max(env(safe-area-inset-top), 12px)" }} mobileOffset={{ top: "max(env(safe-area-inset-top), 12px)" }} />
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>

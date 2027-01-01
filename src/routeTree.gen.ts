@@ -14,6 +14,7 @@ import { Route as AddRouteImport } from './routes/add'
 import { Route as FollowupsRouteImport } from './routes/followups'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as TableRouteImport } from './routes/table'
 import { Route as LeadsIndexRouteImport } from './routes/leads.index'
 import { Route as LeadsIdIndexRouteImport } from './routes/leads.$id.index'
 import { Route as LeadsIdEditRouteImport } from './routes/leads.$id.edit'
@@ -43,6 +44,11 @@ const MapRoute = MapRouteImport.update({
   path: '/map',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TableRoute = TableRouteImport.update({
+  id: '/table',
+  path: '/table',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LeadsIndexRoute = LeadsIndexRouteImport.update({
   id: '/leads/',
   path: '/leads/',
@@ -65,6 +71,7 @@ export interface FileRoutesByFullPath {
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/table': typeof TableRoute
   '/leads/': typeof LeadsIndexRoute
   '/leads/$id/edit': typeof LeadsIdEditRoute
   '/leads/$id/': typeof LeadsIdIndexRoute
@@ -75,6 +82,7 @@ export interface FileRoutesByTo {
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/table': typeof TableRoute
   '/leads': typeof LeadsIndexRoute
   '/leads/$id/edit': typeof LeadsIdEditRoute
   '/leads/$id': typeof LeadsIdIndexRoute
@@ -86,6 +94,7 @@ export interface FileRoutesById {
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/table': typeof TableRoute
   '/leads/': typeof LeadsIndexRoute
   '/leads/$id/edit': typeof LeadsIdEditRoute
   '/leads/$id/': typeof LeadsIdIndexRoute
@@ -98,6 +107,7 @@ export interface FileRouteTypes {
     | '/followups'
     | '/login'
     | '/map'
+    | '/table'
     | '/leads/'
     | '/leads/$id/edit'
     | '/leads/$id/'
@@ -108,6 +118,7 @@ export interface FileRouteTypes {
     | '/followups'
     | '/login'
     | '/map'
+    | '/table'
     | '/leads'
     | '/leads/$id/edit'
     | '/leads/$id'
@@ -118,6 +129,7 @@ export interface FileRouteTypes {
     | '/followups'
     | '/login'
     | '/map'
+    | '/table'
     | '/leads/'
     | '/leads/$id/edit'
     | '/leads/$id/'
@@ -129,6 +141,7 @@ export interface RootRouteChildren {
   FollowupsRoute: typeof FollowupsRoute
   LoginRoute: typeof LoginRoute
   MapRoute: typeof MapRoute
+  TableRoute: typeof TableRoute
   LeadsIndexRoute: typeof LeadsIndexRoute
   LeadsIdEditRoute: typeof LeadsIdEditRoute
   LeadsIdIndexRoute: typeof LeadsIdIndexRoute
@@ -171,6 +184,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MapRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/table': {
+      id: '/table'
+      path: '/table'
+      fullPath: '/table'
+      preLoaderRoute: typeof TableRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/leads/': {
       id: '/leads/'
       path: '/leads'
@@ -201,6 +221,7 @@ const rootRouteChildren: RootRouteChildren = {
   FollowupsRoute: FollowupsRoute,
   LoginRoute: LoginRoute,
   MapRoute: MapRoute,
+  TableRoute: TableRoute,
   LeadsIndexRoute: LeadsIndexRoute,
   LeadsIdEditRoute: LeadsIdEditRoute,
   LeadsIdIndexRoute: LeadsIdIndexRoute,

@@ -21,3 +21,11 @@ export function followUpMessage(l: { status: string; site_name?: string | null; 
     : `Rutvij from Cunstruct here. How is the work going${site ? ` at ${site}` : ""}? Let me know if you need any material or rates.`;
   return `${hi} ${body}`;
 }
+
+export function boqOffer(l: { site_name?: string | null; contact_name?: string | null; architect_name?: string | null; site_address?: string | null; exact_requirement?: string | null }, products: string[]): string {
+  const name = first(l.contact_name ?? l.architect_name), site = l.site_name && l.site_name !== "Untitled" && l.site_name !== l.contact_name && l.site_name !== l.architect_name ? l.site_name : null;
+  return [
+    name ? `Hi ${name},` : "Hi,", "", site ? `It was good to see *${site}*${l.site_address ? ` at ${l.site_address}` : ""}.` : "It was good to speak with you.", "As discussed, I can prepare a *free Bill of Quantities (BOQ)* for your project, with no commitment.",
+    ...(products.length ? ["", "*Materials you asked about:*", ...products.map((p) => `• ${p}`)] : []), ...(l.exact_requirement ? ["", "*Your requirement:*", l.exact_requirement] : []), "", "Shall I go ahead with the BOQ?", "", "Rutvij, Cunstruct",
+  ].join("\n");
+}

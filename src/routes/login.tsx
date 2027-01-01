@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { HardHat } from "lucide-react";
+import { DayDrawing } from "@/components/app/Drawing";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/login")({
@@ -49,16 +49,14 @@ function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-secondary flex flex-col">
-      <div className="hazard-stripes h-2" />
+    <div className="sheet-bg min-h-screen flex flex-col">
       <div className="flex-1 flex items-center justify-center p-4">
         <div className="w-full max-w-sm">
-          <div className="text-center mb-6 text-secondary-foreground">
-            <HardHat className="h-12 w-12 mx-auto text-primary" />
-            <h1 className="display text-3xl mt-2">Cunstruct CRM</h1>
-            <p className="text-xs uppercase tracking-widest text-secondary-foreground/70 mt-1">Field sales · Delhi NCR</p>
+          <div className="mb-8 text-center">
+            <DayDrawing done={2} total={3} className="mx-auto h-[38svh] w-full" />
+            <h1 className="mt-2 text-4xl">Cunstruct</h1>
           </div>
-          <Card className="border-2">
+          <Card className="">
             <CardContent className="p-4">
               <Tabs defaultValue="signin">
                 <TabsList className="grid grid-cols-2 w-full">
@@ -69,7 +67,7 @@ function Login() {
                   <form onSubmit={signIn} className="space-y-3 pt-3">
                     <div><Label>Email</Label><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
                     <div><Label>Password</Label><Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-                    <Button type="submit" disabled={busy} className="w-full h-12 text-base font-bold uppercase tracking-wider">{busy ? "…" : "Sign In"}</Button>
+                    <Button type="submit" disabled={busy} className="w-full h-12 text-base font-semibold">{busy ? "…" : "Sign In"}</Button>
                   </form>
                 </TabsContent>
                 <TabsContent value="signup">
@@ -77,7 +75,7 @@ function Login() {
                     <div><Label>Full name</Label><Input required value={name} onChange={(e) => setName(e.target.value)} /></div>
                     <div><Label>Email</Label><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
                     <div><Label>Password</Label><Input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-                    <Button type="submit" disabled={busy} className="w-full h-12 text-base font-bold uppercase tracking-wider">{busy ? "…" : "Create Account"}</Button>
+                    <Button type="submit" disabled={busy} className="w-full h-12 text-base font-semibold">{busy ? "…" : "Create Account"}</Button>
                   </form>
                 </TabsContent>
               </Tabs>

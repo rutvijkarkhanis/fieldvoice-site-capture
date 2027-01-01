@@ -6,11 +6,10 @@ export type Draft = { user: string; text: string; typed: Record<string, string>;
 export const loadDraft = (user?: string) => { const d = read<Draft>("crm-draft"); return d && user && d.user === user ? d : null; };
 export const saveDraft = (d: Draft | null) => write("crm-draft", d);
 
-/** Words spoken on the Add page that turn out to belong to a lead that exists. */
-export const handOver = (lead: string, text: string) => write("crm-handover", { lead, text });
-export const takeHandover = (lead: string) => { const h = read<{ lead: string; text: string }>("crm-handover"); if (h?.lead !== lead) return null; write("crm-handover", null); return h.text; };
+/** Photos can't be kept in storage; they travel from the mic screen to the full form in memory. */
+export const carried: { photos: File[] } = { photos: [] };
 
-/** A WhatsApp message that was opened but not yet confirmed as sent. */
-export type Opened = { user: string; lead: string; name: string; text: string; next: string };
-export const openedMessage = (user?: string) => { const o = read<Opened>("crm-opened"); return o && user && o.user === user ? o : null; };
-export const setOpened = (o: Opened | null) => write("crm-opened", o);
+/** A message or call that was started but whose outcome is not known yet. */
+export type Opened = { user: string; lead: string; name: string; kind: "message" | "call"; text: string; next: string };
+export const openedContact = (user?: string) => { const o = read<Opened>("crm-opened"); return o && user && o.user === user ? o : null; };
+export const setOpened = (o: Opened | null) => { write("crm-opened", o); window.dispatchEvent(new Event("crm-opened")); };

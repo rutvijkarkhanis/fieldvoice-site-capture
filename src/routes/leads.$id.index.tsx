@@ -1,339 +1,96 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { AppShell } from "@/components/layout/AppShell";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { priorityClass, statusClass, STATUSES, BOQ_STATUSES } from "@/lib/constants";
-import { Phone, MessageCircle, MapPin, ExternalLink, Pencil, CalendarPlus, StickyNote, Camera, Copy, Check } from "lucide-react";
-import { format } from "date-fns";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { format, parseISO } from "date-fns";
+import { ArrowLeft, Camera, MapPin, MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
-import { useState } from "react";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { AppShell } from "@/components/layout/AppShell";
+import { useCapture } from "@/components/app/Capture";
+import { SiteDrawing } from "@/components/app/Drawing";
+import { Outcome, useOpened } from "@/components/app/Outcome";
 import { EditHistoryList } from "@/components/leads/EditHistoryList";
-import { VoiceUpdate } from "@/components/voice/VoiceUpdate";
-import { phoneIntl } from "@/lib/voice-parse";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
-import { compressImage } from "@/lib/image-utils";
+import { BOQ_STATUSES, STATUSES } from "@/lib/constants";
+import { setOpened } from "@/lib/draft";
+import { addDays, boqOffer, followUpMessage, QUIET_AFTER } from "@/lib/follow-up";
+import { addPhotos, log, moveFollowUp, patchLead } from "@/lib/lead-actions";
+import { callName } from "@/lib/today";
+import { phoneIntl } from "@/lib/voice-parse";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/leads/$id/")({
-  head: () => ({ meta: [{ title: "Lead — Cunstruct CRM" }] }),
-  component: () => <AppShell title="Lead Detail"><Detail /></AppShell>,
+  head: () => ({ meta: [{ title: "Person — Cunstruct CRM" }] }),
+  component: () => <AppShell bare><Detail /></AppShell>,
 });
 
+const PATH = ["New", "Qualified", "Quotation Sent", "Negotiation", "Converted"] as const, SHORT: Record<string, string> = { "Quotation Sent": "Quoted", Negotiation: "Talking", Converted: "Won" };
+const round = "grid h-16 flex-1 place-items-center rounded-full bg-secondary";
+
 function Detail() {
-  const { id } = Route.useParams();
-  const qc = useQueryClient();
-  const { user } = useAuth();
-
-  const [copied, setCopied] = useState(false);
-
-  const { data } = useQuery({
+  const { id } = Route.useParams(), { user } = useAuth(), qc = useQueryClient(), router = useRouter(), { here } = useCapture(), opened = useOpened();
+  const [write, setWrite] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const { data, error, refetch } = useQuery({
     queryKey: ["lead", id],
     queryFn: async () => {
-      const [{ data: lead }, { data: products }, { data: photos }, { data: activities }, { data: followups }] = await Promise.all([
-        supabase.from("leads").select("*").eq("id", id).single(),
-        supabase.from("lead_products").select("*").eq("lead_id", id),
-        supabase.from("photos").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
-        supabase.from("activities").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
-        supabase.from("followups").select("*").eq("lead_id", id).order("due_date"),
-      ]);
-      return { lead, products: products ?? [], photos: photos ?? [], activities: activities ?? [], followups: followups ?? [] };
+      const [l, p, ph, a, f] = await Promise.all([
+        supabase.from("leads").select("*").eq("id", id).single(), supabase.from("lead_products").select("product").eq("lead_id", id), supabase.from("photos").select("id, image_url").eq("lead_id", id).order("created_at", { ascending: false }),
+        supabase.from("activities").select("*").eq("lead_id", id).order("created_at", { ascending: false }), supabase.from("followups").select("due_date").eq("lead_id", id).eq("status", "Pending").order("due_date").limit(1)]);
+      for (const r of [l, p, ph, a, f]) if (r.error) throw r.error;
+      return { lead: l.data as any, products: p.data!.map((x) => x.product), photos: ph.data!, acts: a.data!, next: f.data![0]?.due_date ?? "" };
     },
   });
+  const l = data?.lead, name = l ? callName(l) : "";
+  useEffect(() => { if (name) here({ id, name }); return () => here(null); }, [id, name, here]);
+  if (!data) return <div className="grid min-h-screen place-content-center gap-3 text-center">{error ? <><p role="alert" className="text-xl">Couldn't open this person.</p><button className="min-h-12 underline" onClick={() => refetch()}>Try again</button></> : <p className="text-muted-foreground">Opening…</p>}</div>;
 
-  const updateStatus = useMutation({
-    mutationFn: async (status: string) => {
-      const { error } = await supabase.from("leads").update({ status: status as any }).eq("id", id);
-      if (error) throw error;
-      const { data: u } = await supabase.auth.getUser();
-      await supabase.from("activities").insert({ lead_id: id, user_id: u.user?.id, activity_type: "Status change", notes: `Status set to ${status}` });
-    },
-    onSuccess: () => { toast.success("Status updated"); qc.invalidateQueries({ queryKey: ["lead", id] }); qc.invalidateQueries({ queryKey: ["leads"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
-    onError: (e: any) => toast.error(e.message),
-  });
-
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: ["lead", id] });
-    qc.invalidateQueries({ queryKey: ["edit-history", id] });
-    qc.invalidateQueries({ queryKey: ["leads-full"] });
-  };
-
-  if (!data?.lead) return <p className="text-muted-foreground">Loading…</p>;
-  const l = data.lead;
-  const phone = phoneIntl(l.contact_phone);
-  const mapsUrl = l.latitude && l.longitude ? `https://www.google.com/maps/search/?api=1&query=${l.latitude},${l.longitude}` : null;
-
-  const buildWhatsAppMsg = () => {
-    const products = data.products.map((p) => `• ${p.product}`).join("\n");
-    const greeting = l.contact_name ? `Hi ${l.contact_name},` : "Hi,";
-    const lines = [
-      greeting,
-      "",
-      `I visited your site *${l.site_name}*${l.site_address ? ` at ${l.site_address}` : ""} recently.`,
-      "",
-      "As discussed, I can prepare a *FREE Bill of Quantities (BOQ)* for your project — no cost, no commitment.",
-      "",
-      "We supply quality construction materials *Pan India* with competitive pricing and timely delivery.",
-      ...(products ? ["\n*Materials you're interested in:*", products] : []),
-      ...(l.exact_requirement ? [`\n*Your requirement:*\n${l.exact_requirement}`] : []),
-      "",
-      "Shall I proceed with the BOQ? Please let me know a convenient time to connect.",
-      "",
-      "— Rutvij",
-    ];
-    return lines.join("\n");
-  };
-
-  const sendWhatsApp = () => {
-    const msg = buildWhatsAppMsg();
-    const wa = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : null;
-    if (wa) { window.open(wa, "_blank"); return; }
-    navigator.clipboard.writeText(msg).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); toast.success("Message copied — paste into WhatsApp"); });
-  };
-
-  const copyTemplate = () => {
-    navigator.clipboard.writeText(buildWhatsAppMsg()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); toast.success("Copied to clipboard"); });
-  };
-
+  const act = async (f: () => Promise<unknown>, said: string) => { setBusy(true); try { await f(); toast.success(said); await qc.invalidateQueries(); } catch (e: any) { toast.error(`Not saved: ${e.message ?? "please try again"}`); } finally { setBusy(false); } };
+  const setStatus = (s: string) => user && s !== l.status && act(async () => { await patchLead(id, { status: s }); await log(id, user.id, "Status change", `Status set to ${s}`); }, s);
+  const phone = phoneIntl(l.contact_phone), where = l.latitude && l.longitude ? `${l.latitude},${l.longitude}` : l.site_address, at = PATH.indexOf(l.status);
+  const start = (kind: "message" | "call", text = "") => user && setTimeout(() => { setOpened({ user: user.id, lead: id, name, kind, text, next: addDays(QUIET_AFTER[l.status] ?? 7) }); setWrite(null); scrollTo({ top: 0 }); }, 0);
+  const facts = [["Site", name !== l.site_name && l.site_name], ["Architect", l.architect_name !== name && l.architect_name], ["Contractor", l.contractor_name], ["Company", l.company_name], ["Phone", l.contact_phone], ["Other phone", l.alternate_phone], ["Address", [l.site_address, l.landmark].filter(Boolean).join(", ")], ["Project", [l.project_type, l.num_floors && `${l.num_floors} floors`, l.project_size_sqft && `${Number(l.project_size_sqft).toLocaleString("en-IN")} sq ft`].filter(Boolean).join(", ")], ["Budget", l.estimated_budget && `₹${Number(l.estimated_budget).toLocaleString("en-IN")}`], ["Notes", l.notes]].filter(([, v]) => v);
   return (
-    <div className="space-y-4">
-      <VoiceUpdate key={id} lead={l} userId={user?.id} onSaved={() => { refresh(); qc.invalidateQueries({ queryKey: ["leads-paged"] }); qc.invalidateQueries({ queryKey: ["followups"] }); qc.invalidateQueries({ queryKey: ["quiet"] }); qc.invalidateQueries({ queryKey: ["dashboard-counts"] }); }} />
-      <Card className="border-2">
-        <CardContent className="p-4 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <h1 className="display text-2xl">{l.site_name}</h1>
-            <div className="flex flex-col gap-1 items-end">
-              <Badge className={priorityClass(l.priority)}>{l.priority}</Badge>
-              {(l as any).lead_type && <Badge variant="outline">{(l as any).lead_type}</Badge>}
-              {(l as any).boq_status && (l as any).boq_status !== "Not Offered" && (
-                <Badge variant={(l as any).boq_status === "Accepted" ? "default" : "secondary"}>BOQ: {(l as any).boq_status}</Badge>
-              )}
-            </div>
-          </div>
-          {l.stage && <div className="text-xs uppercase tracking-widest font-bold text-primary">{l.stage}</div>}
-          <div className="text-sm space-y-1">
-            {l.contact_name && <div><span className="text-muted-foreground">Contact:</span> <strong>{l.contact_name}</strong></div>}
-            {l.company_name && <div><span className="text-muted-foreground">Company:</span> {l.company_name}</div>}
-            {l.architect_name && <div><span className="text-muted-foreground">Architect:</span> {l.architect_name}</div>}
-            {l.contractor_name && <div><span className="text-muted-foreground">Contractor:</span> {l.contractor_name}</div>}
-            {l.site_address && <div className="flex gap-1"><MapPin className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />{l.site_address}{l.landmark ? ` · ${l.landmark}` : ""}</div>}
-            {l.project_type && <div><span className="text-muted-foreground">Project:</span> {l.project_type}{l.project_size_sqft ? ` · ${l.project_size_sqft} sqft` : ""}{l.num_floors ? ` · ${l.num_floors} floors` : ""}</div>}
-            {l.estimated_budget && <div><span className="text-muted-foreground">Budget:</span> ₹{Number(l.estimated_budget).toLocaleString("en-IN")}</div>}
-          </div>
+    <>
+      <header className="sheet-bg relative overflow-hidden px-5 pb-6 pt-[max(env(safe-area-inset-top),0.5rem)]">
+        <button type="button" aria-label="Back" onClick={() => (window.history.length > 1 ? router.history.back() : router.navigate({ to: "/leads" }))} className="-ml-3 grid h-12 w-12 place-items-center rounded-full"><ArrowLeft className="h-6 w-6" /></button>
+        <div className="mx-auto h-52 w-full"><SiteDrawing stage={l.stage} floors={l.num_floors} className="h-full w-full" /></div>
+        <h1 className="relative mt-3 break-words text-[2.6rem] leading-[1.03]">{name}</h1>
+        <p className="mt-2 text-lg text-muted-foreground">{[l.stage ?? "Stage not known yet", l.priority === "Hot" && "Hot"].filter(Boolean).join(", ")}</p>
+      </header>
+      <div className="space-y-8 px-4">
+        {opened && opened.lead === id ? <Outcome key={opened.kind} o={opened} /> : (
+          <div className="flex gap-2">
+            {phone && <button type="button" onClick={() => setWrite(write === null ? followUpMessage(l) : null)} aria-expanded={write !== null} aria-label="WhatsApp" className={cn(round, "bg-primary text-primary-foreground")}><MessageCircle className="h-6 w-6" /></button>}
+            {phone && <a href={`tel:+${phone}`} onClick={() => start("call")} aria-label="Call" className={round}><Phone className="h-6 w-6" /></a>}
+            {where && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}`} target="_blank" rel="noreferrer" aria-label="Map" className={round}><MapPin className="h-6 w-6" /></a>}
+            <label aria-label="Add photos" className={`${round} cursor-pointer`}><Camera className="h-6 w-6" /><input type="file" accept="image/*" multiple className="sr-only" disabled={busy} onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; if (fs.length && user) act(async () => { const n = await addPhotos(id, user.id, fs); if (n) throw new Error(`${n} of ${fs.length} photos failed`); }, "Photos added"); }} /></label>
+          </div>)}
+        {write !== null && phone && (
+          <section aria-label="Message" className="paper rise space-y-3 rounded-3xl p-5">
+            <div role="group" aria-label="Start from" className="flex gap-2">{([["Follow up", followUpMessage(l)], ["Free BOQ offer", boqOffer(l, data.products)]] as const).map(([w, t]) => <button key={w} type="button" aria-pressed={write === t} onClick={() => setWrite(t)} className={cn("min-h-11 rounded-full px-4 font-medium", write === t ? "bg-foreground text-background" : "bg-secondary")}>{w}</button>)}</div>
+            <textarea aria-label="Message text" value={write} onChange={(e) => setWrite(e.target.value)} rows={Math.min(12, write.split("\n").length + Math.ceil(write.length / 40))} className="block w-full resize-none rounded-2xl rounded-br-md bg-[#dcf5e3] p-4 text-lg leading-snug text-[#10261a]" />
+            <a href={`https://wa.me/${phone}?text=${encodeURIComponent(write)}`} target="_blank" rel="noreferrer" onClick={() => start("message", write)} className="flex min-h-14 items-center justify-center rounded-full bg-primary text-lg font-semibold text-primary-foreground">Open WhatsApp</a>
+          </section>)}
 
-          <div className="grid grid-cols-3 gap-2 pt-2">
-            <Button asChild variant="default" disabled={!phone}><a href={phone ? `tel:+${phone}` : "#"}><Phone className="h-4 w-4 mr-1" />Call</a></Button>
-            <Button asChild variant="secondary" disabled={!phone}><a href={phone ? `https://wa.me/${phone}` : "#"} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4 mr-1" />WhatsApp</a></Button>
-            <Button asChild variant="outline" disabled={!mapsUrl}><a href={mapsUrl ?? "#"} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4 mr-1" />Maps</a></Button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <Button onClick={sendWhatsApp} variant="default" className="bg-green-600 hover:bg-green-700 text-white">
-              <MessageCircle className="h-4 w-4 mr-1" />Send BOQ Template
-            </Button>
-            <Button onClick={copyTemplate} variant="outline">
-              {copied ? <Check className="h-4 w-4 mr-1" /> : <Copy className="h-4 w-4 mr-1" />}
-              {copied ? "Copied!" : "Copy Template"}
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <Button asChild variant="default">
-              <Link to="/leads/$id/edit" params={{ id }}><Pencil className="h-4 w-4 mr-1" />Edit Lead</Link>
-            </Button>
-            <QuickActions leadId={id} userId={user?.id} onChange={refresh} />
-          </div>
-
-          <div className="pt-2 grid grid-cols-2 gap-2">
-            <div>
-              <div className="text-xs uppercase font-bold text-muted-foreground mb-1">Status</div>
-              <Select value={l.status} onValueChange={(v) => updateStatus.mutate(v)}>
-                <SelectTrigger className={statusClass(l.status)}><SelectValue /></SelectTrigger>
-                <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div>
-              <div className="text-xs uppercase font-bold text-muted-foreground mb-1">BOQ Status</div>
-              <Select value={(l as any).boq_status ?? "Not Offered"} onValueChange={async (v) => {
-                await supabase.from("leads").update({ boq_status: v } as any).eq("id", id);
-                qc.invalidateQueries({ queryKey: ["lead", id] });
-                toast.success("BOQ status updated");
-              }}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{BOQ_STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {data.products.length > 0 && (
-        <section>
-          <h2 className="display text-sm mb-2">Product Interests</h2>
-          <div className="flex flex-wrap gap-1.5">{data.products.map((p) => <Badge key={p.id} variant="secondary">{p.product}</Badge>)}</div>
+        <section aria-label="Progress">
+          <ol className="flex gap-1.5">{PATH.map((s, i) => <li key={s} className="flex-1"><button type="button" disabled={busy} aria-current={l.status === s ? "step" : undefined} aria-label={s} onClick={() => setStatus(s)} className="w-full pb-1 pt-3 text-left"><span className={cn("block h-2.5 rounded-full", at >= i ? "bg-primary" : "bg-secondary")} /><span className={cn("mt-2 block text-sm", l.status === s ? "font-semibold" : "text-muted-foreground")}>{SHORT[s] ?? s}</span></button></li>)}</ol>
+          <dl className="mt-3 divide-y divide-border text-lg">
+            {at < 0 && <div className="flex min-h-14 items-center justify-between"><dt className="text-muted-foreground">Now</dt><dd className="font-semibold">{l.status}</dd></div>}
+            <label className="flex min-h-14 items-center justify-between gap-3"><span className="text-muted-foreground">Speak next</span><input type="date" aria-label="Speak next" disabled={busy} value={data.next} onChange={(e) => { const d = e.target.value; if (d && user) act(() => moveFollowUp(id, user.id, d), format(parseISO(d), "EEEE d MMM")); }} className="min-h-11 bg-transparent text-right font-semibold" /></label>
+            <label className="flex min-h-14 items-center justify-between gap-3"><span className="text-muted-foreground">BOQ</span><select aria-label="BOQ" disabled={busy} value={l.boq_status ?? "Not Offered"} onChange={(e) => { const v = e.target.value; act(() => patchLead(id, { boq_status: v }), `BOQ: ${v}`); }} className="min-h-11 bg-transparent text-right font-semibold">{BOQ_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
+            <label className="flex min-h-14 items-center justify-between gap-3"><span className="text-muted-foreground">Not going ahead?</span><select aria-label="Other status" disabled={busy} value={at < 0 ? l.status : ""} onChange={(e) => e.target.value && setStatus(e.target.value)} className="min-h-11 bg-transparent text-right font-semibold"><option value="">No change</option>{STATUSES.filter((s) => !(PATH as readonly string[]).includes(s)).map((s) => <option key={s}>{s}</option>)}</select></label>
+          </dl>
         </section>
-      )}
 
-      {l.notes && (
-        <section>
-          <h2 className="display text-sm mb-2">Notes</h2>
-          <Card><CardContent className="p-3 text-sm whitespace-pre-wrap">{l.notes}</CardContent></Card>
+        {(l.exact_requirement || data.products.length > 0) && <section><h2 className="text-2xl">What they need</h2>{l.exact_requirement && <p className="mt-2 whitespace-pre-wrap text-xl leading-snug">{l.exact_requirement}</p>}{data.products.length > 0 && <p className="mt-2 text-lg text-muted-foreground">{data.products.join(", ")}</p>}</section>}
+        {data.photos.length > 0 && <section aria-label="Photos" className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 [scrollbar-width:none]">{data.photos.map((p) => <a key={p.id} href={p.image_url} target="_blank" rel="noreferrer" className="h-52 w-40 shrink-0 snap-start overflow-hidden rounded-2xl bg-card"><img src={p.image_url} alt="Site" loading="lazy" className="h-full w-full object-cover" /></a>)}</section>}
+        <section><h2 className="text-2xl">So far</h2>
+          {data.acts.length === 0 ? <p className="mt-2 text-lg text-muted-foreground">Nothing yet.</p> : <ol className="mt-1 divide-y divide-border">{data.acts.map((a) => <li key={a.id} className="py-4"><p className="text-muted-foreground">{format(new Date(a.created_at), "d MMM, h:mm a")}, {a.activity_type.toLowerCase()}</p>{a.transcript && <p className="mt-1 text-lg leading-snug">{a.transcript}</p>}{a.notes && <p className={cn("mt-1 whitespace-pre-wrap", a.transcript ? "text-muted-foreground" : "text-lg leading-snug")}>{a.notes}</p>}</li>)}</ol>}
         </section>
-      )}
-
-      {l.exact_requirement && (
-        <section>
-          <h2 className="display text-sm mb-2">Exact Material Requirement</h2>
-          <Card className="border-2 border-primary">
-            <CardContent className="p-4 text-base whitespace-pre-wrap font-medium leading-relaxed">
-              {l.exact_requirement}
-            </CardContent>
-          </Card>
-        </section>
-      )}
-
-      {data.photos.length > 0 && (
-        <section>
-          <h2 className="display text-sm mb-2">Photos ({data.photos.length})</h2>
-          <div className="grid grid-cols-3 gap-2">
-            {data.photos.map((p) => (
-              <a key={p.id} href={p.image_url} target="_blank" rel="noreferrer" className="aspect-square rounded overflow-hidden border-2 border-border">
-                <img src={p.image_url} alt={p.image_type} className="w-full h-full object-cover" loading="lazy" />
-              </a>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {data.followups.length > 0 && (
-        <section>
-          <h2 className="display text-sm mb-2">Follow-Ups</h2>
-          <Card><CardContent className="p-3 space-y-2">
-            {data.followups.map((f) => (
-              <div key={f.id} className="flex items-center justify-between text-sm border-l-4 border-primary pl-3">
-                <div>
-                  <div className="font-bold">{format(new Date(f.due_date), "EEE, MMM d")}{f.due_time ? ` · ${f.due_time}` : ""}</div>
-                  <div className="text-xs text-muted-foreground">{f.reminder_notes ?? "—"}</div>
-                </div>
-                <Badge variant={f.status === "Completed" ? "secondary" : "default"}>{f.status}</Badge>
-              </div>
-            ))}
-          </CardContent></Card>
-        </section>
-      )}
-
-      <section>
-        <h2 className="display text-sm mb-2">Activity Timeline</h2>
-        <Card><CardContent className="p-3 space-y-3">
-          {data.activities.length === 0 && <p className="text-sm text-muted-foreground">No activity yet.</p>}
-          {data.activities.map((a) => (
-            <div key={a.id} className="text-sm border-l-4 border-secondary pl-3">
-              <div className="font-bold">{a.activity_type}</div>
-              <div className="text-xs text-muted-foreground">{format(new Date(a.created_at), "MMM d, h:mm a")}</div>
-              {a.notes && <div className="mt-1">{a.notes}</div>}
-              {a.transcript && <div className="mt-1 italic text-muted-foreground">"{a.transcript}"</div>}
-            </div>
-          ))}
-        </CardContent></Card>
-      </section>
-
-      <section>
-        <h2 className="display text-sm mb-2">Edit History</h2>
-        <EditHistoryList leadId={id} />
-      </section>
-
-      <Link to="/leads" className="block text-center text-sm text-muted-foreground">← Back to leads</Link>
-    </div>
-  );
-}
-
-function QuickActions({ leadId, userId, onChange }: { leadId: string; userId?: string; onChange: () => void }) {
-  const [open, setOpen] = useState<null | "followup" | "note" | "photo">(null);
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("");
-  const [reminder, setReminder] = useState("");
-  const [note, setNote] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
-  const [busy, setBusy] = useState(false);
-
-  const close = () => { setOpen(null); setDate(""); setTime(""); setReminder(""); setNote(""); setFiles([]); };
-
-  const submitFollowup = async () => {
-    if (!userId || !date) return;
-    setBusy(true);
-    const { error } = await supabase.from("followups").insert({
-      lead_id: leadId, user_id: userId, due_date: date, due_time: time || null, reminder_notes: reminder || null,
-    });
-    setBusy(false);
-    if (error) return toast.error(error.message);
-    toast.success("Follow-up scheduled"); onChange(); close();
-  };
-  const submitNote = async () => {
-    if (!userId || !note.trim()) return;
-    setBusy(true);
-    const { error } = await supabase.from("activities").insert({
-      lead_id: leadId, user_id: userId, activity_type: "Visit note", notes: note,
-    });
-    setBusy(false);
-    if (error) return toast.error(error.message);
-    toast.success("Note added"); onChange(); close();
-  };
-  const submitPhotos = async () => {
-    if (!userId || files.length === 0) return;
-    setBusy(true);
-    for (const file of files) {
-      const compressed = await compressImage(file).catch(() => file);
-      const ext = compressed.name.split(".").pop() ?? "jpg";
-      const path = `${userId}/${leadId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-      const { error: upErr } = await supabase.storage.from("lead-photos").upload(path, compressed, { contentType: compressed.type });
-      if (upErr) { toast.error(upErr.message); continue; }
-      const { data: pub } = supabase.storage.from("lead-photos").getPublicUrl(path);
-      await supabase.from("photos").insert({ lead_id: leadId, user_id: userId, image_url: pub.publicUrl, image_type: "site" });
-    }
-    setBusy(false);
-    toast.success("Photos uploaded"); onChange(); close();
-  };
-
-  return (
-    <Dialog open={!!open} onOpenChange={(o) => !o && close()}>
-      <div className="grid grid-cols-3 gap-1">
-        <DialogTrigger asChild><Button size="sm" variant="secondary" onClick={() => setOpen("followup")}><CalendarPlus className="h-3.5 w-3.5" /></Button></DialogTrigger>
-        <DialogTrigger asChild><Button size="sm" variant="secondary" onClick={() => setOpen("note")}><StickyNote className="h-3.5 w-3.5" /></Button></DialogTrigger>
-        <DialogTrigger asChild><Button size="sm" variant="secondary" onClick={() => setOpen("photo")}><Camera className="h-3.5 w-3.5" /></Button></DialogTrigger>
+        <section><div className="flex items-baseline justify-between"><h2 className="text-2xl">Details</h2><Link to="/leads/$id/edit" params={{ id }} className="flex min-h-11 items-center underline underline-offset-4">Edit</Link></div>
+          <dl className="divide-y divide-border">{facts.map(([k, v]) => <div key={k as string} className="grid grid-cols-[7rem_1fr] py-3 text-lg"><dt className="text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap break-words">{v}</dd></div>)}</dl>
+          <details className="mt-2"><summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">What was changed, and when</summary><EditHistoryList leadId={id} /></details></section>
       </div>
-      <DialogContent>
-        {open === "followup" && (
-          <>
-            <DialogHeader><DialogTitle>Schedule follow-up</DialogTitle></DialogHeader>
-            <div className="space-y-2">
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-              <Textarea placeholder="Reminder notes" value={reminder} onChange={(e) => setReminder(e.target.value)} />
-            </div>
-            <DialogFooter><Button onClick={submitFollowup} disabled={busy || !date}>Save</Button></DialogFooter>
-          </>
-        )}
-        {open === "note" && (
-          <>
-            <DialogHeader><DialogTitle>Add visit note</DialogTitle></DialogHeader>
-            <Textarea placeholder="What happened on this visit?" rows={5} value={note} onChange={(e) => setNote(e.target.value)} />
-            <DialogFooter><Button onClick={submitNote} disabled={busy || !note.trim()}>Save</Button></DialogFooter>
-          </>
-        )}
-        {open === "photo" && (
-          <>
-            <DialogHeader><DialogTitle>Upload photos</DialogTitle></DialogHeader>
-            <input type="file" accept="image/*" capture="environment" multiple onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
-            {files.length > 0 && <p className="text-sm text-muted-foreground">{files.length} file(s) selected</p>}
-            <DialogFooter><Button onClick={submitPhotos} disabled={busy || files.length === 0}>Upload</Button></DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

@@ -1,92 +1,89 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { format, parseISO } from "date-fns";
+import { ChevronRight, Clock, MessageCircle, Phone } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { isoDay } from "@/lib/voice-parse";
-import { useQuery } from "@tanstack/react-query";
+import { useCapture } from "@/components/app/Capture";
+import { DayDrawing } from "@/components/app/Drawing";
+import { Outcome, useOpened } from "@/components/app/Outcome";
 import { supabase } from "@/integrations/supabase/client";
-import { Mic, CalendarClock, CheckCircle2, Flame, TrendingUp } from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import { setOpened } from "@/lib/draft";
+import { addDays, followUpMessage, QUIET_AFTER } from "@/lib/follow-up";
+import { moveFollowUp, patchLead, setNextFollowUp } from "@/lib/lead-actions";
+import { callName, loadDay, type Turn } from "@/lib/today";
+import { phoneIntl } from "@/lib/voice-parse";
 
 export const Route = createFileRoute("/")({
-  head: () => ({ meta: [{ title: "Dashboard — Cunstruct CRM" }] }),
-  component: Index,
+  head: () => ({ meta: [{ title: "Now — Cunstruct CRM" }] }),
+  component: () => <AppShell bare><Now /></AppShell>,
 });
 
-function Index() {
+const COUNT = ["No one", "One person", "Two people", "Three people", "Four people", "Five people", "Six people", "Seven people", "Eight people"];
+
+function Now() {
+  const { data, error, refetch } = useQuery({ queryKey: ["day"], queryFn: loadDay, retry: 1, refetchOnWindowFocus: true });
+  const opened = useOpened();
+  const front = opened?.lead ?? data?.turns[0]?.lead.id ?? "";
+  useEffect(() => { scrollTo({ top: 0 }); }, [front]);
+  if (error) return <div className="sheet-bg grid min-h-screen place-content-center gap-4 px-6 text-center"><p role="alert" className="text-xl">Couldn't load your day.</p><button onClick={() => refetch()} className="min-h-14 rounded-full bg-primary px-8 text-lg font-semibold text-primary-foreground">Try again</button></div>;
+  const turns = (data?.turns ?? []).filter((t) => t.lead.id !== opened?.lead), left = turns.length + (opened ? 1 : 0), done = data?.done ?? 0, current = opened ? undefined : turns[0], rest = opened ? turns : turns.slice(1);
+  const title = !data ? "" : data.total === 0 ? "Who did you meet last?" : left === 0 ? (done ? "Everyone's been reached." : "Nobody is waiting today.") : done ? `${left} to go.` : `${COUNT[left] ?? `${left} people`} to reach today.`;
   return (
-    <AppShell title="Dashboard">
-      <Dashboard />
-    </AppShell>
+    <>
+      <header className="sheet-bg relative overflow-hidden pt-[env(safe-area-inset-top)]">
+        <div className="relative z-10 px-5 pt-4"><p className="text-base text-muted-foreground">{format(new Date(), "EEEE, d MMMM")}</p><h1 className={left ? "mt-1 h-[7.2rem] max-w-[8.5ch] text-[2.15rem] leading-[1.06]" : "mt-1 min-h-[2.2em] max-w-[11ch] text-[2.6rem] leading-[1.05]"}>{title}</h1></div>
+        {data && <DayDrawing done={done} total={done + left} className={left ? "absolute bottom-1 right-[-3.2rem] h-[9.4rem] w-[17rem]" : "mx-auto -mt-4 h-[24rem] w-full"} />}
+      </header>
+      <div className={left ? "relative z-10 space-y-7 px-4" : "space-y-7 px-4 pt-4"}>
+        {opened && <Outcome key={opened.lead + opened.kind} o={opened} />}
+        {current && <Person key={current.lead.id} t={current} />}
+        {data?.total === 0 && <p className="px-1 text-xl text-muted-foreground">Tap the mic and tell it like you'd tell a colleague. It fills in the rest.</p>}
+        {rest.length > 0 && (
+          <section><h2 className="px-1 pb-1 text-lg">After that</h2>
+            <ul className="divide-y divide-border">{rest.map((t) => <li key={t.lead.id}><Link to="/leads/$id" params={{ id: t.lead.id }} className="flex min-h-16 items-center gap-3 px-1 py-2"><span className="min-w-0 flex-1"><span className="block truncate text-lg font-semibold">{callName(t.lead)}</span><span className="block truncate text-muted-foreground">{t.why}</span></span><ChevronRight className="h-5 w-5 text-muted-foreground" /></Link></li>)}</ul></section>)}
+        {!!data?.waiting && <p className="px-1 text-muted-foreground">{data.waiting} more {data.waiting === 1 ? "has" : "have"} gone quiet. They can wait until tomorrow.</p>}
+        {left === 0 && !!data?.later.length && (
+          <section><h2 className="px-1 pb-1 text-lg">Coming up</h2>
+            <ul className="divide-y divide-border">{data.later.slice(0, 5).map((t) => <li key={t.lead.id}><Link to="/leads/$id" params={{ id: t.lead.id }} className="flex min-h-14 items-center justify-between gap-3 px-1"><span className="truncate text-lg font-semibold">{callName(t.lead)}</span><span className="shrink-0 text-muted-foreground">{format(parseISO(t.date), "EEE d MMM")}</span></Link></li>)}</ul></section>)}
+      </div>
+    </>
   );
 }
 
-function Stat({ icon: Icon, label, value, accent }: { icon: any; label: string; value: number | string; accent?: string }) {
+/** The one person to deal with now: why them, what was last said, and words ready to send. */
+function Person({ t }: { t: Turn }) {
+  const { user } = useAuth(), qc = useQueryClient(), { open } = useCapture(), l = t.lead, name = callName(l), phone = phoneIntl(l.contact_phone);
+  const [text, setText] = useState(() => followUpMessage(l)), [later, setLater] = useState(false), [busy, setBusy] = useState(false);
+  const { data: last } = useQuery({ queryKey: ["last-words", l.id], queryFn: async () => { const { data, error } = await supabase.from("activities").select("notes, transcript, created_at").eq("lead_id", l.id).order("created_at", { ascending: false }).limit(5); if (error) throw error; return data.find((a) => a.transcript || a.notes) ?? null; } });
+  useEffect(() => setText(followUpMessage(l)), [l.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const start = (kind: "message" | "call") => user && setTimeout(() => setOpened({ user: user.id, lead: l.id, name, kind, text, next: addDays(QUIET_AFTER[l.status] ?? 7) }), 0); // after the link itself has opened
+  const act = async (f: () => Promise<void>, said: string) => { setBusy(true); try { await f(); toast.success(said); qc.invalidateQueries(); } catch (e: any) { toast.error(`Not saved: ${e.message ?? "please try again"}`); setBusy(false); } };
+  const words = last?.transcript || last?.notes;
   return (
-    <Card className="border-2">
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between">
-          <div>
-            <div className="text-xs uppercase tracking-widest text-muted-foreground font-bold">{label}</div>
-            <div className="display text-3xl mt-1">{value}</div>
+    <section aria-label={name} className="paper rise rounded-3xl p-4 shadow-2xl shadow-black/50">
+      <p className={t.late ? "font-semibold text-destructive" : "font-medium text-muted-foreground"}>{t.why}</p>
+      <Link to="/leads/$id" params={{ id: l.id }} className="block"><h2 className="break-words text-[1.9rem] leading-[1.1]">{name}</h2>
+        <p className="text-muted-foreground">{[name !== l.site_name && l.site_name, l.status === "New" ? null : l.status].filter(Boolean).join(", ")}</p></Link>
+      {words && <p className="mt-2.5 line-clamp-2 leading-snug"><span className="text-muted-foreground">{format(new Date(last!.created_at), "d MMM")}: </span>{words}</p>}
+      {phone ? (
+        <>
+          <textarea aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(7, Math.ceil(text.length / 36))} className="field-sizing-content mt-3 block w-full resize-none rounded-2xl rounded-br-md bg-[#dcf5e3] px-3.5 py-2.5 text-base leading-snug text-[#10261a]" />
+          <div className="mt-3 flex gap-2">
+            <a href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => start("message")} className="flex min-h-14 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-lg font-semibold text-primary-foreground"><MessageCircle className="h-6 w-6" />WhatsApp</a>
+            <a href={`tel:+${phone}`} onClick={() => start("call")} aria-label={`Call ${name}`} className="grid h-14 w-14 place-items-center rounded-full bg-secondary"><Phone className="h-6 w-6" /></a>
+            <button type="button" aria-label="Later" aria-expanded={later} onClick={() => setLater(!later)} className="grid h-14 w-14 place-items-center rounded-full bg-secondary"><Clock className="h-6 w-6" /></button>
           </div>
-          <div className={`p-2 rounded ${accent ?? "bg-secondary text-secondary-foreground"}`}>
-            <Icon className="h-4 w-4" />
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function Dashboard() {
-  const today = isoDay(new Date());
-
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["dashboard-counts"],
-    staleTime: 60_000,
-    retry: 1,
-    queryFn: async () => {
-      const results = await Promise.all([
-        supabase.from("leads").select("*", { count: "exact", head: true }),
-        supabase.from("leads").select("*", { count: "exact", head: true }).eq("status", "New"),
-        supabase
-          .from("followups")
-          .select("*", { count: "exact", head: true })
-          .eq("status", "Pending")
-          .lte("due_date", today),
-        supabase.from("leads").select("*", { count: "exact", head: true }).eq("status", "Converted"),
-      ]);
-      const failed = results.find((r) => r.error); if (failed) throw failed.error; // never show a failed count as 0
-      const get = (i: number) => results[i].count ?? 0;
-      return { total: get(0), newCount: get(1), todayDue: get(2), converted: get(3) };
-    },
-  });
-
-  if (error) {
-    return (
-      <div className="text-center py-10 space-y-3">
-        <p className="text-sm text-muted-foreground">Couldn't load dashboard.</p>
-        <Button size="sm" onClick={() => refetch()}>Retry</Button>
-      </div>
-    );
-  }
-
-  const v = (n?: number) => (isLoading ? "…" : n ?? 0);
-
-  return (
-    <div className="space-y-5">
-      <Link to="/add" className="flex items-center gap-4 rounded-lg bg-primary p-5 text-primary-foreground shadow-lg">
-        <span className="h-16 w-16 shrink-0 rounded-full bg-background/25 grid place-items-center"><Mic className="h-8 w-8" /></span>
-        <span><span className="display block text-2xl leading-tight">Speak a lead</span><span className="text-sm">New visit, or an update on someone you know</span></span>
-      </Link>
-      <div className="grid grid-cols-2 gap-3">
-        <Stat icon={TrendingUp} label="Total Leads" value={v(data?.total)} accent="bg-primary text-primary-foreground" />
-        <Stat icon={Flame} label="New" value={v(data?.newCount)} accent="bg-accent text-accent-foreground" />
-        <Stat icon={CalendarClock} label="To follow up" value={v(data?.todayDue)} accent="bg-secondary text-secondary-foreground" />
-        <Stat icon={CheckCircle2} label="Converted" value={v(data?.converted)} accent="bg-green-600 text-white" />
-      </div>
-
-      <Button asChild variant="secondary" size="lg" className="w-full"><Link to="/followups"><CalendarClock className="h-4 w-4 mr-2" />Who to follow up today</Link></Button>
-    </div>
+        </>
+      ) : (
+        <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={() => open({ id: l.id, name })} className="min-h-14 rounded-full bg-primary text-lg font-semibold text-primary-foreground">Say their number</button><button type="button" aria-expanded={later} onClick={() => setLater(!later)} className="min-h-14 rounded-full bg-secondary text-lg font-semibold">Later</button></div>)}
+      {later && user && (
+        <div role="group" aria-label="Move to" className="rise mt-3 grid grid-cols-2 gap-2 text-base font-semibold">
+          {([["Tomorrow", 1], ["In 3 days", 3], ["Next week", 7]] as const).map(([w, n]) => <button key={w} type="button" disabled={busy} onClick={() => act(() => moveFollowUp(l.id, user.id, addDays(n)), `${name}: ${w.toLowerCase()}`)} className="min-h-12 rounded-full bg-secondary">{w}</button>)}
+          <button type="button" disabled={busy} onClick={() => confirm(`Stop following up with ${name}? They stay in People.`) && act(async () => { await patchLead(l.id, { status: "Dormant" }); await setNextFollowUp(l.id, user.id, null, null); }, "Stopped")} className="min-h-12 rounded-full text-destructive">Stop asking</button>
+        </div>)}
+    </section>
   );
 }

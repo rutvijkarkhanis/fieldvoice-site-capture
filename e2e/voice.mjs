@@ -11,8 +11,8 @@ const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `$
 const ago = (n) => new Date(Date.now() - n * 864e5).toISOString();
 const lead = (id, x) => ({ id, owner_id: USER.id, site_name: "Site", contact_name: null, architect_name: null, contact_phone: null, status: "New", priority: "Warm", created_at: ago(9), updated_at: ago(9), ...x });
 const db = {
-  leads: [lead("l1", { site_name: "Gupta House", contact_name: "Vikas Gupta", contact_phone: "9123456789", status: "Quotation Sent" }), lead("l2", { site_name: "Quiet Villa", contact_name: "Mr Anil Rao", contact_phone: "98111 22334", status: "Qualified" }), lead("l3", { site_name: "Won Tower", status: "Converted" })],
-  followups: [{ id: "f1", lead_id: "l1", due_date: day(-2), due_time: null, reminder_notes: "Ask about quotation", status: "Pending" }], activities: [], lead_products: [], photos: [], lead_edit_history: [], profiles: [], user_roles: [],
+  leads: [lead("l1", { site_name: "Gupta House", contact_name: "Vikas Gupta", contact_phone: "9123456789", status: "Quotation Sent", stage: "RCC Structure", num_floors: 4 }), lead("l2", { site_name: "Quiet Villa", contact_name: "Mr Anil Rao", contact_phone: "98111 22334", status: "Qualified" }), lead("l3", { site_name: "Won Tower", status: "Converted", stage: "Handover", num_floors: 14 })],
+  followups: [{ id: "f1", lead_id: "l1", due_date: day(-2), due_time: null, reminder_notes: "Ask about quotation", status: "Pending" }], activities: [{ id: "a1", lead_id: "l1", created_at: ago(4), activity_type: "Voice update", notes: null, transcript: "Sent the quotation, he wants a free rate for tiles too" }], lead_products: [], photos: [], lead_edit_history: [], profiles: [], user_roles: [],
 };
 let fail = null, keep = false, n = 0; const calls = [];
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url"), exp = Math.floor(Date.now() / 1000) + 36000;
@@ -29,8 +29,9 @@ await ctx.route(/supabase\.co/, async (r) => {
   if (fail === `${q.method()} ${t}`) { if (!keep) fail = null; return r.fulfill({ status: 500, headers: head, json: { message: "database is resting" } }); }
   const test = (x) => [...u.searchParams].every(([k, v]) => { const m = v.match(/^(eq|lte|in|neq)\.(.*)$/); if (!m || k === "or") return true; const val = String(x[k]); return m[1] === "eq" ? val === m[2] : m[1] === "neq" ? val !== m[2] : m[1] === "lte" ? val <= m[2] : m[2].slice(1, -1).split(",").map((s) => s.replace(/"/g, "")).includes(val); });
   const or = u.searchParams.get("or"), like = or && or.slice(1, -1).split(",").map((s) => { const [k, , ...v] = s.split("."); return [k, new RegExp(v.join(".").split("%").filter(Boolean).join(".*"), "i")]; });
-  let rows = db[t].filter(test).filter((x) => !like || like.some(([k, re]) => re.test(x[k] ?? "")));
-  if (q.method() === "POST") { const b = [q.postDataJSON()].flat().map((x) => ({ id: `n${++n}`, created_at: new Date().toISOString(), ...(t === "followups" ? { status: "Pending" } : {}), ...x })); db[t].push(...b); calls.push([t, b]); rows = b; }
+  let rows = [...db[t]].filter(test).filter((x) => !like || like.some(([k, re]) => re.test(x[k] ?? "")));
+  const sort = u.searchParams.get("order"); if (sort) { const [k, dir] = sort.split(",")[0].split("."); rows.sort((a, b) => String(a[k]).localeCompare(String(b[k])) * (dir === "desc" ? -1 : 1)); } if (u.searchParams.get("limit")) rows = rows.slice(0, +u.searchParams.get("limit"));
+  if (q.method() === "POST") { const b = [q.postDataJSON()].flat().map((x) => ({ id: `n${++n}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...(t === "followups" ? { status: "Pending" } : {}), ...x })); db[t].push(...b); calls.push([t, b]); rows = b; }
   if (q.method() === "PATCH") { rows.forEach((x) => Object.assign(x, q.postDataJSON())); calls.push([t, q.postDataJSON()]); }
   if (t === "followups") rows = rows.map((f) => ({ ...f, leads: db.leads.find((l) => l.id === f.lead_id) }));
   const one = (q.headers().accept ?? "").includes("pgrst.object");
@@ -41,49 +42,52 @@ await ctx.addInitScript(([s]) => {
   window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { if (window.denied) { setTimeout(() => { this.onerror({ error: "service-not-allowed" }); this.onend(); }); return; } window.mic = this; } stop() { setTimeout(() => this.onend?.()); } abort() {} };
   window.say = (...parts) => window.mic.onresult({ resultIndex: parts.length - 1, results: parts.map((t) => Object.assign([{ transcript: t }], { isFinal: true })) });
 }, [JSON.stringify(session)]);
-const say = async (...t) => { await page.evaluate((x) => window.say(...x), t); };
-const shot = async (x) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${x}.png`, fullPage: false }); };
+const say = (...t) => page.evaluate((x) => window.say(...x), t);
+const shot = async (x, full) => { if (process.env.SHOTS) { await page.waitForTimeout(450); await page.screenshot({ path: `${process.env.SHOTS}/${x}.png`, fullPage: !!full, style: "[data-sonner-toaster]{visibility:hidden}" }); } };
 const fits = async (w) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${w}: sideways scrolling`);
-const ok = (x) => console.log("PASS", x), mic = (x) => page.getByRole("button", { name: x }), said = page.getByLabel("What you said");
-page.setDefaultTimeout(8000);
+const ok = (x) => console.log("PASS", x), btn = (name, in_ = page) => in_.getByRole("button", { name, exact: typeof name === "string" }), dlg = page.getByRole("dialog"), got = page.getByLabel("Understood");
+const field = (l) => dlg.getByLabel("Details").locator("label", { hasText: l }).locator("input,textarea,select").first(), words = dlg.getByLabel("What you said");
+page.setDefaultTimeout(7000);
 
 try {
-  await page.goto(APP); await page.getByText("Speak a lead").first().waitFor(); await page.getByText("To follow up", { exact: true }).waitFor(); await fits("home"); await shot("1-home");
-  await page.getByRole("link", { name: /New visit/ }).click();
+  // ---- Now: one person at a time
+  await page.goto(APP); await page.getByRole("heading", { name: "Two people to reach today." }).waitFor(); const card = page.getByRole("region", { name: "Vikas Gupta" }); await card.getByText("You meant to speak 2 days ago").waitFor(); await card.getByText(/free rate for tiles/).waitFor();
+  await fits("now"); await shot("1-now"); globalThis.seen = async (l, top) => { const b = await l.boundingBox(); assert.ok(b.y + b.height <= top, `hidden below the first screen: ${b.y + b.height} > ${top}`); }; await globalThis.seen(card.getByRole("link", { name: "WhatsApp" }), (await page.getByRole("navigation").boundingBox()).y); assert.equal(await page.getByText("Won Tower").count(), 0); ok("home names the one person to deal with now, why, and what was last said");
+  const sizes = await page.$$eval("main button, main a, main input, main textarea, nav a, nav button", (es) => es.filter((e) => e.offsetParent).map((e) => [e.getAttribute("aria-label") || e.textContent, e.getBoundingClientRect().height]).filter(([, h]) => h < 44)); assert.deepEqual(sizes, []); ok("everything is big enough to tap");
+  await card.getByLabel("Message").fill("Hi Vikas, any update?"); const wa = card.getByRole("link", { name: "WhatsApp" }); assert.equal(await wa.getAttribute("href"), "https://wa.me/919123456789?text=Hi%20Vikas%2C%20any%20update%3F");
+  let before = calls.length; const [pop] = await Promise.all([ctx.waitForEvent("page"), wa.click()]); await pop.close(); await page.getByRole("heading", { name: "Did it go to Vikas Gupta?" }).waitFor(); assert.equal(calls.length, before); await page.reload(); await shot("2-sent");
+  fail = "POST activities"; await btn("Yes, sent").click(); await page.getByText("Not saved: database is resting").waitFor(); await btn("Yes, sent").click(); await page.getByRole("heading", { name: "1 to go." }).waitFor();
+  assert.equal(db.activities.at(-1).notes, "Hi Vikas, any update?"); assert.equal(db.followups.filter((f) => f.lead_id === "l1" && f.status === "Pending" && f.due_date === day(3)).length, 1); assert.equal(db.followups[0].status, "Completed"); ok("a message counts only after 'Yes, sent'; the next date is set once even after a failed try; the next person comes up");
+  const c2 = page.getByRole("region", { name: "Mr Anil Rao" }); await c2.getByText("Quiet for 9 days").waitFor(); await btn("Later", c2).click(); await shot("3-later"); await btn("In 3 days").click(); await page.getByRole("heading", { name: "Everyone's been reached." }).waitFor(); assert.equal(db.followups.at(-1).due_date, day(3)); await page.getByText("Coming up").waitFor(); await shot("4-done"); ok("'Later' moves a person; the day ends");
 
-  await mic(/Speak the lead/).click(); await mic(/Listening/).waitFor();
+  // ---- speak a new lead: one tap opens and listens
+  await btn("Speak").click(); await dlg.getByText("Who, and where?").waitFor(); await shot("5-listen-empty");
   await say("visited Sharma Residence in Sector 45 Gurgaon met Rahul Sharma the contractor mobile 98765 43210", "they're at plaster stage needs 500 bags of white cement hot lead follow up tomorrow");
-  const got = page.getByLabel("Understood"); await got.getByText("Sharma Residence").waitFor();
-  for (const x of ["Rahul Sharma", "9876543210", "Plaster", "White Cement", "Hot", "500 bags of white cement"]) await got.getByText(x, { exact: true }).first().waitFor();
-  await fits("add"); await shot("2-speak"); ok("speaking fills the lead while you talk");
-  await mic(/Listening/).click(); await mic(/Tap to add more/).click(); await say("budget 20 lakh"); await got.getByText("₹20,00,000").waitFor(); await got.getByText("Sharma Residence").waitFor(); await mic(/Listening/).click(); ok("a second tap adds to what was said");
-  const site = page.locator("label", { hasText: "Site name" }).locator("..").locator("input"); await site.fill("Sharma Villa"); await said.fill((await said.inputValue()) + " three floors"); assert.equal(await site.inputValue(), "Sharma Villa"); await got.getByText("3", { exact: true }).waitFor(); ok("a correction by hand is not overwritten by voice");
-  await page.reload(); await got.getByText("Sharma Villa").waitFor(); assert.match(await said.inputValue(), /three floors/); ok("words and corrections survive a reload");
-  fail = "POST leads"; await page.getByRole("button", { name: "Save Lead" }).click(); await page.getByText("database is resting").waitFor(); await got.getByText("Sharma Villa").waitFor(); assert.equal(db.leads.length, 3); ok("a failed save keeps everything on the page");
-  await page.getByRole("button", { name: "Save Lead" }).click(); await page.waitForURL(/leads\/n/);
+  for (const x of ["Sharma Residence", "9876543210", "Plaster", "White Cement", "Hot"]) await got.getByText(x, { exact: true }).waitFor(); await shot("6-listening"); await globalThis.seen(btn("Done"), 664); ok("one tap listens, and facts appear while you talk");
+  await btn("Done").click(); await dlg.getByLabel("Details").waitFor(); assert.equal(await field("Site").inputValue(), "Sharma Residence"); assert.equal(await field("Stage").inputValue(), "Plaster"); await shot("7-check");
+  await field("Site").fill("Sharma Villa"); await btn("Say more").click(); await say("budget 20 lakh three floors"); await btn("Done").click(); assert.equal(await field("Site").inputValue(), "Sharma Villa"); assert.equal(await field("Budget").inputValue(), "2000000"); ok("say more adds; a correction by hand stays");
+  await page.reload(); await btn("Speak").click(); await btn("Done").click(); assert.equal(await field("Site").inputValue(), "Sharma Villa"); ok("an unsaved lead survives a reload");
+  fail = "POST leads"; await btn("Save").click(); await page.getByText("database is resting").waitFor(); assert.equal(db.leads.length, 3); await btn("Save").click(); await page.waitForURL(/leads\/n/); await dlg.waitFor({ state: "detached" });
   const L = db.leads.at(-1); assert.deepEqual([L.site_name, L.contact_name, L.contractor_name, L.contact_phone, L.stage, L.priority, L.estimated_budget, L.num_floors, L.lead_type, L.site_address], ["Sharma Villa", "Rahul Sharma", "Rahul Sharma", "9876543210", "Plaster", "Hot", 2000000, 3, "Field Visit", "Sector 45 Gurgaon"]);
-  assert.equal(db.lead_products.at(-1).product, "White Cement"); assert.equal(db.followups.at(-1).due_date, day(1)); assert.match(db.activities.at(-1).transcript, /budget 20 lakh/); ok("saved once, with product, follow-up date and the full words");
+  assert.equal(db.lead_products.at(-1).product, "White Cement"); assert.equal(db.followups.at(-1).due_date, day(1)); assert.match(db.activities.at(-1).transcript, /budget 20 lakh/); await page.getByRole("heading", { name: "Rahul Sharma" }).waitFor(); await fits("person"); await shot("8-person"); await shot("8-person-full", true); ok("saved once, with product, next date and the full words");
 
-  await page.goto(APP + "/add"); assert.equal(await said.inputValue(), ""); await mic(/Speak the lead/).click(); await say("spoke to Vikas Gupta 9123456789 he placed the order follow up next week"); await mic(/Listening/).click();
-  await page.getByRole("button", { name: /Update Gupta House/ }).click(); await page.waitForURL(/leads\/l1/);
-  const ch = page.getByLabel("Changes"); await ch.getByText("Converted").waitFor(); await shot("3-update"); await fits("lead");
-  assert.equal(db.leads.length, 4); fail = "POST activities"; await page.getByRole("button", { name: "Save update" }).click(); await page.getByText("Not saved: database is resting").waitFor(); assert.match(await said.inputValue(), /placed the order/);
-  await page.getByRole("button", { name: "Save update" }).click(); await page.getByText("Update saved").waitFor();
-  assert.equal(db.leads[0].status, "Converted"); assert.equal(db.followups.filter((f) => f.lead_id === "l1" && f.due_date === day(7)).length, 1); assert.equal(db.followups[0].status, "Completed"); ok("words about a known person become an update on that lead, the old follow-up closes, a retry adds nothing twice");
-  await said.fill("quotation sent call him on Monday"); await ch.getByLabel(/Status/).uncheck(); await page.getByRole("button", { name: "Save update" }).click(); await page.getByLabel("Changes").waitFor({ state: "detached" }); assert.equal(db.leads[0].status, "Converted"); ok("an unticked change is not saved");
+  // ---- speak about someone known
+  await page.goto(APP); await btn("Speak").click(); await say("spoke to Vikas Gupta he placed the order follow up next week"); await btn("Done").click(); await dlg.getByText("Who is this?").waitFor(); assert.ok(await btn("Choose who first").isDisabled()); await shot("9-who");
+  await btn(/Gupta House/, dlg).click(); const ch = dlg.getByLabel("Changes"); await ch.getByText("Converted").waitFor(); await shot("10-update"); fail = "POST activities"; await btn("Save").click(); await page.getByText("Not saved: database is resting").last().waitFor(); await ch.waitFor();
+  await btn("Save").click(); await dlg.waitFor({ state: "detached" }); assert.equal(db.leads.length, 4); assert.equal(db.leads[0].status, "Converted"); assert.equal(db.followups.filter((f) => f.lead_id === "l1" && f.due_date === day(7)).length, 1); ok("it asks who you mean, then updates that person; a retry adds nothing twice");
 
-  db.followups.push({ id: "f2", lead_id: "l1", due_date: day(-1), due_time: null, reminder_notes: null, status: "Pending" }); db.activities = db.activities.filter((a) => a.lead_id !== "l2");
-  await page.goto(APP + "/followups"); await page.getByText("1 day late").waitFor(); await fits("follow-ups"); await shot("4-followups");
-  await page.getByRole("tab", { name: "Going quiet (1)" }).click(); await page.getByText("9 days since last contact").waitFor(); assert.equal(await page.getByText("Won Tower").count(), 0); ok("due and quiet lists; finished leads are left alone");
-  await page.getByRole("button", { name: "WhatsApp Quiet Villa" }).click(); await page.getByRole("textbox", { name: "Message" }).fill("Hi Anil, any update?"); await shot("5-message");
-  const link = page.getByRole("link", { name: "Open WhatsApp" }); assert.equal(await link.getAttribute("href"), "https://wa.me/919811122334?text=Hi%20Anil%2C%20any%20update%3F");
-  const before = calls.length; const [pop] = await Promise.all([ctx.waitForEvent("page"), link.click()]); await pop.close(); await page.getByText("Did you send the message to Mr Anil Rao?").waitFor(); assert.equal(calls.length, before); await page.reload(); await page.getByRole("button", { name: "Yes, sent" }).click(); await page.getByText("Logged").waitFor();
-  assert.equal(db.activities.at(-1).activity_type, "WhatsApp sent"); assert.equal(db.followups.at(-1).due_date, day(4)); await page.getByRole("tab", { name: "Going quiet (0)" }).waitFor(); ok("WhatsApp message is logged only after 'Yes, sent', and the next date is set");
+  // ---- on a person's page the mic is about them
+  await page.goto(APP + "/leads"); await page.getByRole("heading", { name: "People" }).waitFor(); await fits("people"); await shot("11-people"); await page.getByPlaceholder("Name, site or number").fill("anil"); await page.getByRole("link", { name: /Anil Rao/ }).click(); await page.getByRole("heading", { name: "Mr Anil Rao" }).waitFor();
+  await btn("Speak").click(); await dlg.getByText("What happened?").waitFor(); await say("quotation sent call him on Monday"); await btn("Done").click(); await dlg.getByLabel("Changes").getByLabel(/Status/).uncheck(); await btn("Save").click(); await dlg.waitFor({ state: "detached" }); assert.equal(db.leads[1].status, "Qualified"); ok("on a person's page the mic updates them; an unticked change is not saved");
+  await btn("Quotation Sent").click(); await page.getByRole("button", { name: "Quotation Sent", current: "step" }).waitFor(); assert.equal(db.leads[1].status, "Quotation Sent"); await page.getByLabel("Speak next").fill(day(5)); await page.waitForTimeout(400); assert.equal(db.followups.filter((f) => f.lead_id === "l2" && f.status === "Pending").map((f) => f.due_date).join(), day(5));
+  await btn("WhatsApp").click(); await btn("Free BOQ offer").click(); assert.match(await page.getByLabel("Message text").inputValue(), /free Bill of Quantities/); await shot("12-message"); ok("progress, next date and the BOQ offer from the person's page");
+  await page.evaluate(() => { document.querySelector('a[aria-label="Call"]').addEventListener("click", (e) => e.preventDefault()); }); await page.getByRole("link", { name: "Call" }).click(); await page.getByText("How did it go with Mr Anil Rao?").waitFor(); await btn(/No answer/).click(); await page.getByText("How did it go").waitFor({ state: "detached" }); assert.equal(db.activities.at(-1).notes, "No answer"); ok("a call asks how it went");
+  await page.getByRole("link", { name: "Edit" }).click(); await page.waitForURL(/edit/); await btn(/save/i).first().waitFor(); await shot("13-edit"); await page.goto(APP + "/table"); await page.getByText(/Showing 4 of 4/).waitFor(); await page.goto(APP + "/map"); await page.getByRole("heading", { name: "Map" }).waitFor(); ok("edit, table and places still open");
 
-  await page.goto(APP + "/add"); await page.evaluate(() => { window.denied = true; }); await mic(/Speak the lead/).click(); await page.getByRole("alert").getByText(/microphone on your keyboard/).waitFor(); await said.fill("met Suresh Kumar 9876500000"); await got.getByText("Suresh Kumar").waitFor(); ok("when the browser can't listen, the keyboard's mic fills the same fields");
-  await page.goto(APP + "/leads"); await page.getByRole("link", { name: /^Quiet Villa Mr/ }).click(); await page.waitForURL(/leads\/l2/); await page.getByText("Activity Timeline").waitFor(); await page.getByRole("link", { name: "Edit Lead" }).click(); await page.waitForURL(/edit/); await page.getByRole("button", { name: /save/i }).first().waitFor(); await shot("6-edit"); ok("a lead opens from the list, and its edit page opens");
-  keep = true; fail = "HEAD followups"; await page.goto(APP); await page.getByText("Couldn't load dashboard.").waitFor(); ok("home says so when it can't load, instead of showing 0");
+  await page.goto(APP); await page.evaluate(() => { window.denied = true; }); await btn("Speak").click(); await dlg.getByRole("alert").getByText(/keyboard/).waitFor(); await shot("14-keyboard"); await words.click(); await page.keyboard.type("met Suresh Kumar 9876500000"); await btn("Next").click(); assert.equal(await field("Person").inputValue(), "Suresh Kumar"); ok("when the browser can't listen, the keyboard's mic fills the same fields");
+  await btn("More").click(); await page.waitForURL(/add/); await btn("Save").waitFor(); await shot("15-all"); assert.ok((await page.locator("input").evaluateAll((e) => e.map((x) => x.value))).includes("Suresh Kumar")); ok("'More' carries everything to the full form");
+  await page.goto(APP + "/followups"); await page.getByText("Coming up").or(page.getByRole("heading", { name: /reach/ })).first().waitFor(); keep = true; fail = "GET followups"; await page.goto(APP); await page.getByText("Couldn't load your day.").waitFor(); ok("home says so when it can't load");
   assert.deepEqual(errors, []); ok("no page errors");
-} catch (e) { await shot("fail"); console.error("FAILED", e.message, errors); process.exitCode = 1; }
+} catch (e) { await shot("fail"); console.error("FAILED", e.message.slice(0, 900), errors); process.exitCode = 1; }
 await browser.close(); await server.close();
 process.exit();

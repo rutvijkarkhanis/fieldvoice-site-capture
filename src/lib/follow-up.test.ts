@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { addDays, followUpMessage, quietDays } from "./follow-up";
-import { changesFor } from "@/components/voice/VoiceUpdate";
+import { changesFor } from "./changes";
 const now = new Date(2027, 0, 1, 12);
 it("going quiet", () => {
   const at = (d: number) => new Date(+now - d * 864e5).toISOString();

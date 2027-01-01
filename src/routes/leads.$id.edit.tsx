@@ -19,7 +19,7 @@ import { compressImage } from "@/lib/image-utils";
 
 export const Route = createFileRoute("/leads/$id/edit")({
   head: () => ({ meta: [{ title: "Edit Lead — Cunstruct CRM" }] }),
-  component: () => <AppShell title="Edit Lead"><EditLead /></AppShell>,
+  component: () => <AppShell title="Edit details"><EditLead /></AppShell>,
 });
 
 type Form = {
@@ -364,9 +364,9 @@ function EditLead() {
         <Link to="/leads/$id" params={{ id }} className="text-sm text-muted-foreground">Cancel</Link>
       </div>
 
-      <div className="fixed bottom-20 inset-x-0 z-30 px-4 safe-bottom">
+      <div className="fixed bottom-4 inset-x-0 z-30 px-4 safe-bottom">
         <div className="max-w-xl mx-auto">
-          <Button onClick={save} disabled={saving || !dirty} size="lg" className="w-full h-14 text-base font-bold uppercase tracking-wider shadow-lg">
+          <Button onClick={save} disabled={saving || !dirty} size="lg" className="w-full h-14 text-base font-semibold rounded-full shadow-lg disabled:opacity-100 disabled:bg-secondary disabled:text-muted-foreground">
             {saving ? <Loader2 className="h-5 w-5 mr-2 animate-spin" /> : <Save className="h-5 w-5 mr-2" />}
             Save Changes
           </Button>
@@ -379,11 +379,11 @@ function EditLead() {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Card><CardContent className="p-4 space-y-3">
-      <h2 className="display text-base">{title}</h2>
+      <h2 className="text-lg">{title}</h2>
       {children}
     </CardContent></Card>
   );
 }
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="space-y-1"><Label className="text-xs uppercase tracking-wider font-bold text-muted-foreground">{label}</Label>{children}</div>;
+  return <div className="space-y-1"><Label className="text-sm text-muted-foreground">{label}</Label>{children}</div>;
 }

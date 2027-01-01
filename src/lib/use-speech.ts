@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const recogniser = () => (typeof window === "undefined" ? null : ((window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition ?? null));
-const KEYBOARD = "Tap the box below and use the microphone on your keyboard instead. It fills everything in the same way.";
+const KEYBOARD = "Use the microphone on your keyboard in the box below; it works the same way.";
 
 /** One microphone. What is said is added to `text`, so a pause, a second tap or typing never loses earlier words. */
 export function useSpeech(text: string, onText: (t: string) => void) {
@@ -11,12 +11,12 @@ export function useSpeech(text: string, onText: (t: string) => void) {
   const send = useRef(onText); send.current = onText;
 
   const stop = useCallback(() => { try { rec.current?.stop(); } catch { /* already stopped */ } setListening(false); }, []);
-  const start = useCallback(() => {
+  const start = useCallback((already?: string) => {
     setError("");
     const Ctor = recogniser();
     if (!Ctor) { setError(`This browser can't listen by itself. ${KEYBOARD}`); return; }
     try { rec.current?.abort(); } catch { /* nothing running */ }
-    const before = text.trim(), r = new Ctor();
+    const before = (already ?? text).trim(), r = new Ctor();
     r.continuous = true; r.interimResults = true; r.lang = "en-IN";
     // every result is read again each time: some phones revise or repeat earlier pieces
     r.onresult = (e: any) => {
