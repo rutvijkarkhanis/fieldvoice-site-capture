@@ -9,7 +9,8 @@ create table public.reminder_settings (
   morning_at time not null default '08:30',
   enabled boolean not null default true,
   last_morning date,
-  last_test timestamptz
+  last_test timestamptz,
+  last_error text                               -- why the last run failed; empty when it worked
 );
 create table public.reminder_sends (
   followup_id uuid not null references public.followups (id) on delete cascade,
@@ -44,11 +45,11 @@ declare s record; n integer := 0; here timestamp := at at time zone 'Asia/Kolkat
 begin
   for s in select r.* from public.reminder_settings r where r.enabled loop
     begin
-      -- the next follow-up of each lead; dates copied over from FieldVoice don't count
+      -- the next follow-up of each lead (its time is stored as text on production); dates copied over from FieldVoice don't count
       create temp table if not exists reminder_due (id uuid, lead_id uuid, due_date date, due_time time, note text, name text, sub text, phone text) on commit drop;
       truncate pg_temp.reminder_due;
       insert into pg_temp.reminder_due
-        select distinct on (u.lead_id) u.id, u.lead_id, u.due_date, u.due_time, left(u.reminder_notes, 200), coalesce(l.contact_name, l.architect_name, l.site_name),
+        select distinct on (u.lead_id) u.id, u.lead_id, u.due_date, case when u.due_time::text ~ '^([01]?[0-9]|2[0-3]):[0-5][0-9]' then left(u.due_time::text, 5)::time end, left(u.reminder_notes, 200), coalesce(l.contact_name, l.architect_name, l.site_name),
           nullif(concat_ws(', ', l.person_role, coalesce(l.company_name, nullif(l.site_name, coalesce(l.contact_name, l.architect_name)))), ''), nullif(regexp_replace(coalesce(l.contact_phone, ''), '[^0-9+]', '', 'g'), '')
         from public.followups u join public.leads l on l.id = u.lead_id
         where u.user_id = s.owner_id and u.status = 'Pending' and u.due_date <= here::date
@@ -71,7 +72,8 @@ begin
           insert into public.reminder_sends values (f.id, f.due_date + f.due_time); n := n + 1;
         end if;
       end loop;
-    exception when others then raise warning 'reminder for %: %', s.owner_id, sqlerrm;  -- one person's problem never stops the others
+      update public.reminder_settings set last_error = null where owner_id = s.owner_id and last_error is not null;
+    exception when others then update public.reminder_settings set last_error = left(sqlerrm, 300) where owner_id = s.owner_id;  -- one person's problem never stops the others
     end;
   end loop;
   return n;
