@@ -5,6 +5,7 @@ import { format, formatDistanceToNowStrict, parseISO } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { STATUSES } from "@/lib/constants";
 import { addDays } from "@/lib/follow-up";
+import { keepDevice, myReminders } from "@/lib/push";
 import { callName, COPIED, type Ahead, type Lead } from "@/lib/today";
 import { cn } from "@/lib/utils";
 import { SiteDrawing } from "./Drawing";
@@ -76,8 +77,8 @@ export function Lately({ people }: { people: Lead[] }) {
   );
 }
 
-/** Says so while nothing would be emailed. */
+/** Says so while no reminder would reach anyone. */
 export function RemindersOff() {
-  const { data } = useQuery({ queryKey: ["reminders-on"], retry: false, queryFn: async () => { const { data, error } = await (supabase as any).from("reminder_settings").select("enabled").maybeSingle(); if (error) throw error; return !!data?.enabled; } });
-  return data === false ? <Link to="/reminders" className="flex min-h-14 items-center justify-between gap-3 rounded-2xl bg-card px-4"><span>Email reminders are off</span><span className="font-semibold text-primary">Turn on</span></Link> : null;
+  const { data } = useQuery({ queryKey: ["reminders-on"], retry: false, queryFn: async () => { const m = await myReminders(); await keepDevice(m).catch(() => false); return m.enabled && (m.devices.length > 0 || m.email); } });
+  return data === false ? <Link to="/reminders" className="flex min-h-14 items-center justify-between gap-3 rounded-2xl bg-card px-4"><span>Reminders are off</span><span className="font-semibold text-primary">Turn on</span></Link> : null;
 }
