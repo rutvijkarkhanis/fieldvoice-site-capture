@@ -30,7 +30,7 @@ function Now() {
   useEffect(() => { scrollTo({ top: 0 }); }, [front]);
   if (error) return <div className="sheet-bg grid min-h-screen place-content-center gap-4 px-6 text-center"><p role="alert" className="text-xl">Couldn't load your day.</p><button onClick={() => refetch()} className="min-h-14 rounded-full bg-primary px-8 text-lg font-semibold text-primary-foreground">Try again</button></div>;
   const turns = (data?.turns ?? []).filter((t) => t.lead.id !== opened?.lead), left = turns.length + (opened ? 1 : 0), done = data?.done ?? 0, current = opened ? undefined : turns[0], rest = opened ? turns : turns.slice(1);
-  const title = !data ? "" : data.total === 0 ? "Who did you meet last?" : left === 0 ? (done ? "Everyone's been reached." : "Nobody is waiting today.") : done ? `${left} to go.` : `${COUNT[left] ?? `${left} people`} to reach today.`;
+  const title = !data ? "" : data.total === 0 ? "Who did you meet last?" : left === 0 ? (done ? "That's everyone for today." : "Nobody is waiting today.") : done ? `${left} to go.` : `${COUNT[left] ?? `${left} people`} to reach today.`;
   return (
     <>
       <header className="sheet-bg relative overflow-hidden pt-[env(safe-area-inset-top)]">
