@@ -41,6 +41,7 @@ function People() {
           </Link></li>))}</ul>}
       {list.length > shown && <button type="button" onClick={() => setShown(shown + PAGE)} className="min-h-14 w-full text-lg font-semibold">Show more</button>}
       <div className="mt-8 flex flex-wrap gap-x-6 text-muted-foreground">
+        <Link to="/messages" className="flex min-h-11 items-center underline underline-offset-4">Saved messages</Link>
         <Link to="/map" className="flex min-h-11 items-center underline underline-offset-4">Places</Link><Link to="/table" className="flex min-h-11 items-center underline underline-offset-4">Table and filters</Link>
         <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => supabase.auth.signOut()}>Sign out</button>
       </div>

@@ -5,7 +5,7 @@ import { isoDay } from "./voice-parse";
 
 export const LEAD = "id, site_name, contact_name, architect_name, contact_phone, site_address, status, priority, stage, num_floors, created_at, updated_at";
 export type Lead = { id: string; site_name: string; contact_name: string | null; architect_name: string | null; contact_phone: string | null; site_address: string | null; status: string; priority: string; stage: string | null; num_floors: number | null; created_at: string; updated_at: string };
-export type Turn = { lead: Lead; why: string; late: boolean; note: string | null };
+export type Turn = { lead: Lead; why: string; late: boolean; note: string | null; days: number };
 /** A day you can finish: everything promised for today, then the quietest people up to this many. */
 export const DAY = 8;
 
@@ -21,12 +21,13 @@ export function planDay(leads: Lead[], followups: Fu[], acts: Act[], now = new D
   const today = isoDay(now), by = new Map(leads.map((l) => [l.id, l])), last = new Map<string, string>(), reached = new Set<string>();
   for (const a of acts) { if (!last.has(a.lead_id) || a.created_at > last.get(a.lead_id)!) last.set(a.lead_id, a.created_at); if (isoDay(new Date(a.created_at)) === today && a.activity_type !== "Status change") reached.add(a.lead_id); }
   const next = new Map<string, Fu>(); for (const f of [...followups].sort((a, b) => (a.due_date + (a.due_time ?? "")).localeCompare(b.due_date + (b.due_time ?? "")))) if (by.has(f.lead_id) && !next.has(f.lead_id)) next.set(f.lead_id, f);
+  const since = (l: Lead) => Math.max(0, Math.floor((now.getTime() - new Date(last.get(l.id) ?? l.created_at).getTime()) / 864e5));
   const due: Turn[] = [], quiet: (Turn & { d: number })[] = [];
   for (const [id, f] of next) if (f.due_date <= today) {
     const late = differenceInCalendarDays(parseISO(today), parseISO(f.due_date));
-    due.push({ lead: by.get(id)!, late: late > 0, note: f.reminder_notes, why: late > 1 ? `You meant to speak ${late} days ago` : late === 1 ? "You meant to speak yesterday" : f.due_time ? `Today at ${f.due_time.slice(0, 5)}` : "You planned this for today" });
+    due.push({ lead: by.get(id)!, days: since(by.get(id)!), late: late > 0, note: f.reminder_notes, why: late > 1 ? `You meant to speak ${late} days ago` : late === 1 ? "You meant to speak yesterday" : f.due_time ? `Today at ${f.due_time.slice(0, 5)}` : "You planned this for today" });
   }
-  for (const l of leads) if (!next.has(l.id) && !reached.has(l.id)) { const d = quietDays(l, last.get(l.id), now); if (d !== null) quiet.push({ lead: l, d, late: false, note: null, why: `Quiet for ${d} days` }); }
+  for (const l of leads) if (!next.has(l.id) && !reached.has(l.id)) { const d = quietDays(l, last.get(l.id), now); if (d !== null) quiet.push({ lead: l, d, days: d, late: false, note: null, why: `Quiet for ${d} days` }); }
   const heat = (l: Lead) => (l.priority === "Hot" ? 0 : l.priority === "Cold" ? 2 : 1);
   quiet.sort((a, b) => heat(a.lead) - heat(b.lead) || b.d - a.d);
   const room = Math.max(0, DAY - due.length), later = [...next].filter(([, f]) => f.due_date > today).map(([id, f]) => ({ lead: by.get(id)!, date: f.due_date }));

@@ -14,6 +14,7 @@ const db = {
   leads: [lead("l1", { site_name: "Gupta House", contact_name: "Vikas Gupta", contact_phone: "9123456789", status: "Quotation Sent", stage: "RCC Structure", num_floors: 4 }), lead("l2", { site_name: "Quiet Villa", contact_name: "Mr Anil Rao", contact_phone: "98111 22334", status: "Qualified" }), lead("l3", { site_name: "Won Tower", status: "Converted", stage: "Handover", num_floors: 14 })],
   followups: [{ id: "f1", lead_id: "l1", due_date: day(-2), due_time: null, reminder_notes: "Ask about quotation", status: "Pending" }], activities: [{ id: "a1", lead_id: "l1", created_at: ago(4), activity_type: "Voice update", notes: null, transcript: "Sent the quotation, he wants a free rate for tiles too" }], lead_products: [], photos: [], lead_edit_history: [], profiles: [], user_roles: [],
 };
+const stored = new Set(); let PNG;
 let fail = null, keep = false, n = 0; const calls = [];
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url"), exp = Math.floor(Date.now() / 1000) + 36000;
 const session = { access_token: `${b64({ alg: "HS256" })}.${b64({ sub: USER.id, exp })}.x`, refresh_token: "r", token_type: "bearer", expires_in: 36000, expires_at: exp, user: USER };
@@ -25,14 +26,22 @@ await ctx.route(/supabase\.co/, async (r) => {
   const q = r.request(), u = new URL(q.url()), head = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*", "access-control-expose-headers": "*" };
   if (q.method() === "OPTIONS") return r.fulfill({ status: 204, headers: head });
   if (u.pathname.startsWith("/auth/")) return r.fulfill({ status: 200, headers: head, json: USER });
-  const t = u.pathname.split("/").pop(); if (!db[t]) return r.fulfill({ status: 404, headers: head, json: { message: `no ${t}` } });
+  if (u.pathname.startsWith("/storage/v1/object/")) {
+    const rest = decodeURIComponent(u.pathname.slice("/storage/v1/object/".length));
+    if (q.method() === "POST" && rest.startsWith("sign/")) return r.fulfill({ status: 200, headers: head, json: q.postDataJSON().paths.map((path) => ({ path, error: null, signedURL: `/object/sign/follow-up-media/${path}?token=x` })) });
+    if (q.method() === "POST") { if (fail === "upload") { fail = null; return r.fulfill({ status: 500, headers: head, json: { message: "upload stopped" } }); } stored.add(rest.replace("follow-up-media/", "")); return r.fulfill({ status: 200, headers: head, json: { Key: rest, path: rest } }); }
+    if (q.method() === "DELETE") { q.postDataJSON().prefixes.forEach((x) => stored.delete(x)); return r.fulfill({ status: 200, headers: head, json: [] }); }
+    return r.fulfill({ status: 200, headers: head, contentType: "image/png", body: PNG });
+  }
+  const t = u.pathname.split("/").pop(); if (!db[t]) return r.fulfill({ status: 404, headers: head, json: { code: "PGRST205", message: `no ${t}` } });
   if (fail === `${q.method()} ${t}`) { if (!keep) fail = null; return r.fulfill({ status: 500, headers: head, json: { message: "database is resting" } }); }
   const test = (x) => [...u.searchParams].every(([k, v]) => { const m = v.match(/^(eq|lte|in|neq)\.(.*)$/); if (!m || k === "or") return true; const val = String(x[k]); return m[1] === "eq" ? val === m[2] : m[1] === "neq" ? val !== m[2] : m[1] === "lte" ? val <= m[2] : m[2].slice(1, -1).split(",").map((s) => s.replace(/"/g, "")).includes(val); });
   const or = u.searchParams.get("or"), like = or && or.slice(1, -1).split(",").map((s) => { const [k, , ...v] = s.split("."); return [k, new RegExp(v.join(".").split("%").filter(Boolean).join(".*"), "i")]; });
   let rows = [...db[t]].filter(test).filter((x) => !like || like.some(([k, re]) => re.test(x[k] ?? "")));
   const sort = u.searchParams.get("order"); if (sort) { const [k, dir] = sort.split(",")[0].split("."); rows.sort((a, b) => String(a[k]).localeCompare(String(b[k])) * (dir === "desc" ? -1 : 1)); } if (u.searchParams.get("limit")) rows = rows.slice(0, +u.searchParams.get("limit"));
-  if (q.method() === "POST") { const b = [q.postDataJSON()].flat().map((x) => ({ id: `n${++n}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...(t === "followups" ? { status: "Pending" } : {}), ...x })); db[t].push(...b); calls.push([t, b]); rows = b; }
+  if (q.method() === "POST") { const b = [q.postDataJSON()].flat().map((x) => ({ id: `n${++n}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...(t === "followups" ? { status: "Pending" } : t === "follow_up_messages" ? { media: [] } : {}), ...x })); db[t].push(...b); calls.push([t, b]); rows = b; }
   if (q.method() === "PATCH") { rows.forEach((x) => Object.assign(x, q.postDataJSON())); calls.push([t, q.postDataJSON()]); }
+  if (q.method() === "DELETE") { db[t] = db[t].filter((x) => !rows.includes(x)); calls.push([t, "delete"]); }
   if (t === "followups") rows = rows.map((f) => ({ ...f, leads: db.leads.find((l) => l.id === f.lead_id) }));
   const one = (q.headers().accept ?? "").includes("pgrst.object");
   return r.fulfill({ status: 200, headers: { ...head, "content-range": `0-${Math.max(0, rows.length - 1)}/${rows.length}` }, json: q.method() === "HEAD" ? undefined : one ? rows[0] : rows });
@@ -87,6 +96,24 @@ try {
   await page.goto(APP); await page.evaluate(() => { window.denied = true; }); await btn("Speak").click(); await dlg.getByRole("alert").getByText(/keyboard/).waitFor(); await shot("14-keyboard"); await words.click(); await page.keyboard.type("met Suresh Kumar 9876500000"); await btn("Next").click(); assert.equal(await field("Person").inputValue(), "Suresh Kumar"); ok("when the browser can't listen, the keyboard's mic fills the same fields");
   await btn("More").click(); await page.waitForURL(/add/); await btn("Save").waitFor(); await shot("15-all"); assert.ok((await page.locator("input").evaluateAll((e) => e.map((x) => x.value))).includes("Suresh Kumar")); ok("'More' carries everything to the full form");
   await page.goto(APP + "/followups"); await page.getByText("Coming up").or(page.getByRole("heading", { name: /reach/ })).first().waitFor(); keep = true; fail = "GET followups"; await page.goto(APP); await page.getByText("Couldn't load your day.").waitFor(); ok("home says so when it can't load");
+  fail = null; keep = false;
+
+  // ---- saved messages: first not switched on, then on
+  await page.goto(APP + "/messages"); await page.getByText("aren't switched on yet").waitFor(); ok("before the database part is there: it says so, and everything above worked without it");
+  db.follow_up_messages = []; db.follow_up_sends = []; db.leads.push(lead("l9", { site_name: "Lake House", contact_name: "Meera Shah", contact_phone: "9811122233", status: "Qualified", created_at: ago(8) }));
+  const art = await ctx.newPage(); await art.setContent('<body style="margin:0;height:100vh;background:linear-gradient(160deg,#d9a25f,#7a4a22 55%,#2b2018)">'); PNG = await art.screenshot(); await art.close();
+  await page.reload(); await btn("Start with four ready ones").click(); await page.getByText("After 7 quiet days").waitFor(); assert.equal(db.follow_up_messages.length, 4); await fits("messages");
+  await page.getByRole("link", { name: "New message" }).click(); await page.getByPlaceholder("Showroom photos").fill("Stone samples"); await btn("Speak the message").click(); await say("here are the new stone samples for"); await btn("Stop").click(); const area = page.getByRole("textbox", { name: "Message" }); await area.press("End"); await area.press("Control+End"); await btn("Their site").click(); await page.waitForTimeout(100); await page.keyboard.type(".");
+  await page.getByLabel("How it reads").getByText(/^Hi Rahul, here are the new stone samples for Sharma Villa\.$/).waitFor(); await page.getByLabel("Quiet for (days)").fill("8");
+  await page.locator('input[type="file"]').setInputFiles([{ name: "stone.png", mimeType: "image/png", buffer: PNG }, { name: "site.mp4", mimeType: "video/mp4", buffer: Buffer.from("x") }, { name: "a.zip", mimeType: "application/zip", buffer: Buffer.from("x") }]); await page.getByText(/a.zip: use a photo/).waitFor(); assert.equal(await btn(/^Remove/).count(), 2);
+  await shot("m1-edit", true); fail = "POST follow_up_messages"; await btn("Save").click(); await page.getByText("Not saved: database is resting").waitFor(); assert.equal(stored.size, 0, "files of a failed save are cleaned up"); await btn("Save").click(); await page.waitForURL(/messages$/); assert.equal(stored.size, 2); await page.getByText("Stone samples", { exact: true }).waitFor(); await shot("m2-list", true); ok("a message can be spoken, with a photo and a video; a wrong file is refused; a failed save leaves nothing behind");
+  await page.goto(APP); const c9 = page.getByRole("region", { name: "Meera Shah" }); await c9.getByText("1 photo, 1 video").waitFor(); assert.match(await c9.getByLabel("Message", { exact: true }).inputValue(), /^Hi Meera, here are the new stone samples for Lake House\.$/); await globalThis.seen(c9.getByRole("link", { name: "WhatsApp" }), (await page.getByRole("navigation").boundingBox()).y); await shot("m3-card"); ok("the right saved message is ready, with name and site filled in");
+  await c9.getByLabel("Saved message").selectOption({ label: "How is the site going?" }); assert.match(await c9.getByLabel("Message", { exact: true }).inputValue(), /how is the work going at Lake House/); await c9.getByLabel("Saved message").selectOption({ label: "Stone samples" });
+  await page.evaluate(() => { navigator.canShare = () => true; navigator.share = async (d) => { window.sharedFiles = d.files.map((f) => [f.name, f.type, f.size > 0]); }; });
+  const [p9] = await Promise.all([ctx.waitForEvent("page"), c9.getByRole("link", { name: "WhatsApp" }).click()]); await p9.close(); await btn("Now send 1 photo, 1 video").click(); await shot("m4-send"); assert.deepEqual(await page.evaluate(() => window.sharedFiles), [["stone.jpg", "image/jpeg", true], ["site.mp4", "video/mp4", true]]);
+  assert.equal(db.follow_up_sends.length, 0); await btn("Yes, sent").click(); await page.getByRole("heading", { name: "Did it go" }).waitFor({ state: "detached" }); const st = db.follow_up_messages.find((m) => m.title === "Stone samples"); assert.equal(db.follow_up_sends[0].message_id, st.id); assert.equal(db.followups.at(-1).due_date, day(21)); ok("the files go to the share sheet; sent is remembered; the next date follows the next message");
+  await page.goto(APP + "/leads/l9"); await btn("WhatsApp").click(); assert.ok(await page.getByLabel("Saved message").locator("option", { hasText: "Stone samples (sent before)" }).count()); ok("a message they had is marked on their page and not offered again");
+  await page.goto(APP + `/messages/${st.id}/edit`); await btn("Remove site.mp4").click(); await btn("Save").click(); await page.waitForURL(/messages$/); assert.equal(stored.size, 1); page.once("dialog", (d) => d.accept()); await page.getByText("Stone samples", { exact: true }).click(); await btn("Delete this message").click(); await page.waitForURL(/messages$/); assert.ok(!db.follow_up_messages.some((m) => m.id === st.id)); assert.equal(stored.size, 0); ok("removing a file or a message removes what was stored");
   assert.deepEqual(errors, []); ok("no page errors");
 } catch (e) { await shot("fail"); console.error("FAILED", e.message.slice(0, 900), errors); process.exitCode = 1; }
 await browser.close(); await server.close();

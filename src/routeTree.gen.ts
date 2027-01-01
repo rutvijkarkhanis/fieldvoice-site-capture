@@ -16,8 +16,10 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
 import { Route as TableRouteImport } from './routes/table'
 import { Route as LeadsIndexRouteImport } from './routes/leads.index'
+import { Route as MessagesIndexRouteImport } from './routes/messages.index'
 import { Route as LeadsIdIndexRouteImport } from './routes/leads.$id.index'
 import { Route as LeadsIdEditRouteImport } from './routes/leads.$id.edit'
+import { Route as MessagesIdEditRouteImport } from './routes/messages.$id.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -54,6 +56,11 @@ const LeadsIndexRoute = LeadsIndexRouteImport.update({
   path: '/leads/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MessagesIndexRoute = MessagesIndexRouteImport.update({
+  id: '/messages/',
+  path: '/messages/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LeadsIdIndexRoute = LeadsIdIndexRouteImport.update({
   id: '/leads/$id/',
   path: '/leads/$id/',
@@ -62,6 +69,11 @@ const LeadsIdIndexRoute = LeadsIdIndexRouteImport.update({
 const LeadsIdEditRoute = LeadsIdEditRouteImport.update({
   id: '/leads/$id/edit',
   path: '/leads/$id/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MessagesIdEditRoute = MessagesIdEditRouteImport.update({
+  id: '/messages/$id/edit',
+  path: '/messages/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -73,7 +85,9 @@ export interface FileRoutesByFullPath {
   '/map': typeof MapRoute
   '/table': typeof TableRoute
   '/leads/': typeof LeadsIndexRoute
+  '/messages/': typeof MessagesIndexRoute
   '/leads/$id/edit': typeof LeadsIdEditRoute
+  '/messages/$id/edit': typeof MessagesIdEditRoute
   '/leads/$id/': typeof LeadsIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -84,7 +98,9 @@ export interface FileRoutesByTo {
   '/map': typeof MapRoute
   '/table': typeof TableRoute
   '/leads': typeof LeadsIndexRoute
+  '/messages': typeof MessagesIndexRoute
   '/leads/$id/edit': typeof LeadsIdEditRoute
+  '/messages/$id/edit': typeof MessagesIdEditRoute
   '/leads/$id': typeof LeadsIdIndexRoute
 }
 export interface FileRoutesById {
@@ -96,7 +112,9 @@ export interface FileRoutesById {
   '/map': typeof MapRoute
   '/table': typeof TableRoute
   '/leads/': typeof LeadsIndexRoute
+  '/messages/': typeof MessagesIndexRoute
   '/leads/$id/edit': typeof LeadsIdEditRoute
+  '/messages/$id/edit': typeof MessagesIdEditRoute
   '/leads/$id/': typeof LeadsIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -109,7 +127,9 @@ export interface FileRouteTypes {
     | '/map'
     | '/table'
     | '/leads/'
+    | '/messages/'
     | '/leads/$id/edit'
+    | '/messages/$id/edit'
     | '/leads/$id/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -120,7 +140,9 @@ export interface FileRouteTypes {
     | '/map'
     | '/table'
     | '/leads'
+    | '/messages'
     | '/leads/$id/edit'
+    | '/messages/$id/edit'
     | '/leads/$id'
   id:
     | '__root__'
@@ -131,7 +153,9 @@ export interface FileRouteTypes {
     | '/map'
     | '/table'
     | '/leads/'
+    | '/messages/'
     | '/leads/$id/edit'
+    | '/messages/$id/edit'
     | '/leads/$id/'
   fileRoutesById: FileRoutesById
 }
@@ -143,7 +167,9 @@ export interface RootRouteChildren {
   MapRoute: typeof MapRoute
   TableRoute: typeof TableRoute
   LeadsIndexRoute: typeof LeadsIndexRoute
+  MessagesIndexRoute: typeof MessagesIndexRoute
   LeadsIdEditRoute: typeof LeadsIdEditRoute
+  MessagesIdEditRoute: typeof MessagesIdEditRoute
   LeadsIdIndexRoute: typeof LeadsIdIndexRoute
 }
 
@@ -198,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeadsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/messages/': {
+      id: '/messages/'
+      path: '/messages'
+      fullPath: '/messages/'
+      preLoaderRoute: typeof MessagesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/leads/$id/': {
       id: '/leads/$id/'
       path: '/leads/$id'
@@ -212,6 +245,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeadsIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/messages/$id/edit': {
+      id: '/messages/$id/edit'
+      path: '/messages/$id/edit'
+      fullPath: '/messages/$id/edit'
+      preLoaderRoute: typeof MessagesIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -223,7 +263,9 @@ const rootRouteChildren: RootRouteChildren = {
   MapRoute: MapRoute,
   TableRoute: TableRoute,
   LeadsIndexRoute: LeadsIndexRoute,
+  MessagesIndexRoute: MessagesIndexRoute,
   LeadsIdEditRoute: LeadsIdEditRoute,
+  MessagesIdEditRoute: MessagesIdEditRoute,
   LeadsIdIndexRoute: LeadsIdIndexRoute,
 }
 export const routeTree = rootRouteImport

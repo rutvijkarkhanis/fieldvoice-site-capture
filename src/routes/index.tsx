@@ -11,7 +11,9 @@ import { Outcome, useOpened } from "@/components/app/Outcome";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { setOpened } from "@/lib/draft";
-import { addDays, followUpMessage, QUIET_AFTER } from "@/lib/follow-up";
+import { addDays } from "@/lib/follow-up";
+import { MessagePicker } from "@/components/app/MessagePicker";
+import { fill, gapAfter, useMessageFor } from "@/lib/saved-messages";
 import { moveFollowUp, patchLead, setNextFollowUp } from "@/lib/lead-actions";
 import { callName, loadDay, type Turn } from "@/lib/today";
 import { phoneIntl } from "@/lib/voice-parse";
@@ -56,10 +58,11 @@ function Now() {
 /** The one person to deal with now: why them, what was last said, and words ready to send. */
 function Person({ t }: { t: Turn }) {
   const { user } = useAuth(), qc = useQueryClient(), { open } = useCapture(), l = t.lead, name = callName(l), phone = phoneIntl(l.contact_phone);
-  const [text, setText] = useState(() => followUpMessage(l)), [later, setLater] = useState(false), [busy, setBusy] = useState(false);
+  const m = useMessageFor(l, t.days), [chosen, setChosen] = useState<string | null>(null), [typed, setTyped] = useState<string | null>(null);
+  const saved = chosen === null ? m.best : m.all.find((x) => x.id === chosen), text = typed ?? (saved ? fill(saved.body, l) : m.usual);
+  const [later, setLater] = useState(false), [busy, setBusy] = useState(false);
   const { data: last } = useQuery({ queryKey: ["last-words", l.id], queryFn: async () => { const { data, error } = await supabase.from("activities").select("notes, transcript, created_at").eq("lead_id", l.id).order("created_at", { ascending: false }).limit(5); if (error) throw error; return data.find((a) => a.transcript || a.notes) ?? null; } });
-  useEffect(() => setText(followUpMessage(l)), [l.status]); // eslint-disable-line react-hooks/exhaustive-deps
-  const start = (kind: "message" | "call") => user && setTimeout(() => setOpened({ user: user.id, lead: l.id, name, kind, text, next: addDays(QUIET_AFTER[l.status] ?? 7) }), 0); // after the link itself has opened
+  const start = (kind: "message" | "call") => user && setTimeout(() => setOpened({ user: user.id, lead: l.id, name, kind, text, next: addDays(gapAfter(m.all, l.status, m.had, kind === "message" ? saved : undefined)), ...(kind === "message" && saved ? { saved: { id: saved.id, media: saved.media } } : {}) }), 0); // after the link itself has opened
   const act = async (f: () => Promise<void>, said: string) => { setBusy(true); try { await f(); toast.success(said); qc.invalidateQueries(); } catch (e: any) { toast.error(`Not saved: ${e.message ?? "please try again"}`); setBusy(false); } };
   const words = last?.transcript || last?.notes;
   return (
@@ -68,9 +71,10 @@ function Person({ t }: { t: Turn }) {
       <Link to="/leads/$id" params={{ id: l.id }} className="block"><h2 className="break-words text-[1.9rem] leading-[1.1]">{name}</h2>
         <p className="text-muted-foreground">{[name !== l.site_name && l.site_name, l.status === "New" ? null : l.status].filter(Boolean).join(", ")}</p></Link>
       {words && <p className="mt-2.5 line-clamp-2 leading-snug"><span className="text-muted-foreground">{format(new Date(last!.created_at), "d MMM")}: </span>{words}</p>}
-      {phone ? (
+      {phone && !m.ready ? <p className="mt-3 min-h-40 text-muted-foreground">Choosing the message…</p> : phone ? (
         <>
-          <textarea aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(7, Math.ceil(text.length / 36))} className="field-sizing-content mt-3 block w-full resize-none rounded-2xl rounded-br-md bg-[#dcf5e3] px-3.5 py-2.5 text-base leading-snug text-[#10261a]" />
+          <MessagePicker all={m.all} saved={saved} had={m.had} onPick={(id) => { setChosen(id); setTyped(null); }} />
+          <textarea aria-label="Message" value={text} onChange={(e) => setTyped(e.target.value)} rows={Math.min(7, Math.ceil(text.length / 36))} className="field-sizing-content mt-3 block w-full resize-none rounded-2xl rounded-br-md bg-[#dcf5e3] px-3.5 py-2.5 text-base leading-snug text-[#10261a]" />
           <div className="mt-3 flex gap-2">
             <a href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => start("message")} className="flex min-h-14 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-lg font-semibold text-primary-foreground"><MessageCircle className="h-6 w-6" />WhatsApp</a>
             <a href={`tel:+${phone}`} onClick={() => start("call")} aria-label={`Call ${name}`} className="grid h-14 w-14 place-items-center rounded-full bg-secondary"><Phone className="h-6 w-6" /></a>

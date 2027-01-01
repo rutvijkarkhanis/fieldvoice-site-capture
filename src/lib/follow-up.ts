@@ -10,7 +10,7 @@ export const quietDays = (lead: { status: string; created_at: string }, last: st
   return days >= after ? days : null;
 };
 
-const first = (n?: string | null) => { const w = (n ?? "").replace(/^(?:mr|mrs|ms|dr|mister|shri|smt|sh)\.?\s+/i, "").trim().split(/\s+/)[0]; return w || null; };
+export const first = (n?: string | null) => { const w = (n ?? "").replace(/^(?:mr|mrs|ms|dr|mister|shri|smt|sh)\.?\s+/i, "").trim().split(/\s+/)[0]; return w || null; };
 /** A short message that fits where the lead is now. Always shown for editing before it is sent. */
 export function followUpMessage(l: { status: string; site_name?: string | null; contact_name?: string | null; architect_name?: string | null }): string {
   const name = first(l.contact_name ?? l.architect_name), person = [l.contact_name, l.architect_name].filter(Boolean);

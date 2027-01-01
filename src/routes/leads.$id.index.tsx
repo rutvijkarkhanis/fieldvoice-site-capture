@@ -13,7 +13,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { BOQ_STATUSES, STATUSES } from "@/lib/constants";
 import { setOpened } from "@/lib/draft";
-import { addDays, boqOffer, followUpMessage, QUIET_AFTER } from "@/lib/follow-up";
+import { addDays, boqOffer, followUpMessage } from "@/lib/follow-up";
+import { MessagePicker } from "@/components/app/MessagePicker";
+import { fill, gapAfter, useMessageFor, type Saved } from "@/lib/saved-messages";
 import { addPhotos, log, moveFollowUp, patchLead } from "@/lib/lead-actions";
 import { callName } from "@/lib/today";
 import { phoneIntl } from "@/lib/voice-parse";
@@ -29,7 +31,7 @@ const round = "grid h-16 flex-1 place-items-center rounded-full bg-secondary";
 
 function Detail() {
   const { id } = Route.useParams(), { user } = useAuth(), qc = useQueryClient(), router = useRouter(), { here } = useCapture(), opened = useOpened();
-  const [write, setWrite] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [write, setWrite] = useState<string | null>(null), [busy, setBusy] = useState(false), [saved, setSaved] = useState<Saved | undefined>();
   const { data, error, refetch } = useQuery({
     queryKey: ["lead", id],
     queryFn: async () => {
@@ -41,13 +43,15 @@ function Detail() {
     },
   });
   const l = data?.lead, name = l ? callName(l) : "";
+  const m = useMessageFor(l ?? { id, status: "" }, data ? Math.floor((Date.now() - new Date(data.acts[0]?.created_at ?? l.created_at).getTime()) / 864e5) : 0);
+  const use = (x?: Saved) => { setSaved(x); setWrite(x ? fill(x.body, l) : followUpMessage(l)); };
   useEffect(() => { if (name) here({ id, name }); return () => here(null); }, [id, name, here]);
   if (!data) return <div className="grid min-h-screen place-content-center gap-3 text-center">{error ? <><p role="alert" className="text-xl">Couldn't open this person.</p><button className="min-h-12 underline" onClick={() => refetch()}>Try again</button></> : <p className="text-muted-foreground">Opening…</p>}</div>;
 
   const act = async (f: () => Promise<unknown>, said: string) => { setBusy(true); try { await f(); toast.success(said); await qc.invalidateQueries(); } catch (e: any) { toast.error(`Not saved: ${e.message ?? "please try again"}`); } finally { setBusy(false); } };
   const setStatus = (s: string) => user && s !== l.status && act(async () => { await patchLead(id, { status: s }); await log(id, user.id, "Status change", `Status set to ${s}`); }, s);
   const phone = phoneIntl(l.contact_phone), where = l.latitude && l.longitude ? `${l.latitude},${l.longitude}` : l.site_address, at = PATH.indexOf(l.status);
-  const start = (kind: "message" | "call", text = "") => user && setTimeout(() => { setOpened({ user: user.id, lead: id, name, kind, text, next: addDays(QUIET_AFTER[l.status] ?? 7) }); setWrite(null); scrollTo({ top: 0 }); }, 0);
+  const start = (kind: "message" | "call", text = "") => user && setTimeout(() => { setOpened({ user: user.id, lead: id, name, kind, text, next: addDays(gapAfter(m.all, l.status, m.had, kind === "message" ? saved : undefined)), ...(kind === "message" && saved ? { saved: { id: saved.id, media: saved.media } } : {}) }); setWrite(null); scrollTo({ top: 0 }); }, 0);
   const facts = [["Site", name !== l.site_name && l.site_name], ["Architect", l.architect_name !== name && l.architect_name], ["Contractor", l.contractor_name], ["Company", l.company_name], ["Phone", l.contact_phone], ["Other phone", l.alternate_phone], ["Address", [l.site_address, l.landmark].filter(Boolean).join(", ")], ["Project", [l.project_type, l.num_floors && `${l.num_floors} floors`, l.project_size_sqft && `${Number(l.project_size_sqft).toLocaleString("en-IN")} sq ft`].filter(Boolean).join(", ")], ["Budget", l.estimated_budget && `₹${Number(l.estimated_budget).toLocaleString("en-IN")}`], ["Notes", l.notes]].filter(([, v]) => v);
   return (
     <>
@@ -60,14 +64,15 @@ function Detail() {
       <div className="space-y-8 px-4">
         {opened && opened.lead === id ? <Outcome key={opened.kind} o={opened} /> : (
           <div className="flex gap-2">
-            {phone && <button type="button" onClick={() => setWrite(write === null ? followUpMessage(l) : null)} aria-expanded={write !== null} aria-label="WhatsApp" className={cn(round, "bg-primary text-primary-foreground")}><MessageCircle className="h-6 w-6" /></button>}
+            {phone && <button type="button" onClick={() => (write === null ? use(m.best) : setWrite(null))} aria-expanded={write !== null} aria-label="WhatsApp" className={cn(round, "bg-primary text-primary-foreground")}><MessageCircle className="h-6 w-6" /></button>}
             {phone && <a href={`tel:+${phone}`} onClick={() => start("call")} aria-label="Call" className={round}><Phone className="h-6 w-6" /></a>}
             {where && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}`} target="_blank" rel="noreferrer" aria-label="Map" className={round}><MapPin className="h-6 w-6" /></a>}
             <label aria-label="Add photos" className={`${round} cursor-pointer`}><Camera className="h-6 w-6" /><input type="file" accept="image/*" multiple className="sr-only" disabled={busy} onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; if (fs.length && user) act(async () => { const n = await addPhotos(id, user.id, fs); if (n) throw new Error(`${n} of ${fs.length} photos failed`); }, "Photos added"); }} /></label>
           </div>)}
         {write !== null && phone && (
           <section aria-label="Message" className="paper rise space-y-3 rounded-3xl p-5">
-            <div role="group" aria-label="Start from" className="flex gap-2">{([["Follow up", followUpMessage(l)], ["Free BOQ offer", boqOffer(l, data.products)]] as const).map(([w, t]) => <button key={w} type="button" aria-pressed={write === t} onClick={() => setWrite(t)} className={cn("min-h-11 rounded-full px-4 font-medium", write === t ? "bg-foreground text-background" : "bg-secondary")}>{w}</button>)}</div>
+            <div role="group" aria-label="Start from" className="flex gap-2">{([["Follow up", followUpMessage(l)], ["Free BOQ offer", boqOffer(l, data.products)]] as const).map(([w, t]) => <button key={w} type="button" aria-pressed={write === t} onClick={() => { setSaved(undefined); setWrite(t); }} className={cn("min-h-11 rounded-full px-4 font-medium", write === t ? "bg-foreground text-background" : "bg-secondary")}>{w}</button>)}</div>
+            <MessagePicker all={m.all} saved={saved} had={m.had} onPick={(x) => use(m.all.find((y) => y.id === x))} />
             <textarea aria-label="Message text" value={write} onChange={(e) => setWrite(e.target.value)} rows={Math.min(12, write.split("\n").length + Math.ceil(write.length / 40))} className="block w-full resize-none rounded-2xl rounded-br-md bg-[#dcf5e3] p-4 text-lg leading-snug text-[#10261a]" />
             <a href={`https://wa.me/${phone}?text=${encodeURIComponent(write)}`} target="_blank" rel="noreferrer" onClick={() => start("message", write)} className="flex min-h-14 items-center justify-center rounded-full bg-primary text-lg font-semibold text-primary-foreground">Open WhatsApp</a>
           </section>)}
