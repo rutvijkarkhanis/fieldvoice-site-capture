@@ -3,6 +3,8 @@
  * Grown from the contact dictation in Alex V-Cards. Rules: never invent a value; anything not recognised stays in the transcript,
  * which is always saved on the lead's timeline; the person sees and can change every field before saving.
  */
+import { AHEAD, NUM, num, spokenWhen, TIME, WHEN } from "./when";
+export { isoDay, spokenDate, spokenTime } from "./when";
 import { DECIDES, FIRM_TYPES, PRODUCTS, PROJECT_KINDS, PROJECT_TYPES, ROLES, STAGES, STATUSES, BOQ_STATUSES, PRIORITIES } from "./constants";
 
 export type Source = "Field Visit" | "Architect Visit" | "Meta Ads";
@@ -18,57 +20,7 @@ export type Spoken = {
   products: string[];
 };
 
-const WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, fifty: 50 };
-const NUM = `(?:\\d[\\d,]*(?:\\.\\d+)?|${Object.keys(WORDS).join("|")})`;
-const num = (s: string) => WORDS[s.toLowerCase()] ?? Number(s.replace(/,/g, ""));
 const money = (n: string, unit = "") => Math.round(num(n) * (/^(l|lakh|lakhs|lac|lacs)$/i.test(unit) ? 1e5 : /^(cr|crore|crores)$/i.test(unit) ? 1e7 : /^(k|thousand)$/i.test(unit) ? 1e3 : 1));
-
-// ------------------------------------------------------------------ dates
-const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-const WHEN = `(?:day after tomorrow|tomorrow|today|next week|next month|(?:in|after) ${NUM} (?:days?|weeks?|months?)|${NUM} (?:days?|weeks?|months?) (?:later|from now)|(?:this |next |coming )?(?:${DAYS.join("|")})|\\d{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH}|${MONTH} \\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th))`;
-
-export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-/** "tomorrow", "next Tuesday", "in 3 days", "15 January" -> YYYY-MM-DD in the phone's own time zone. A weekday means the next one to come. */
-export function spokenDate(text: string, now = new Date()): string | undefined {
-  const s = text.toLowerCase().trim();
-  const at = (y: number, m: number, d: number) => { const x = new Date(y, m, d); return x.getDate() === ((d - 1) % 31) + 1 || d > 31 || d < 1 ? x : undefined; };
-  const plus = (n: number) => isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
-  const months = (n: number) => { const last = new Date(now.getFullYear(), now.getMonth() + n + 1, 0); return isoDay(new Date(last.getFullYear(), last.getMonth(), Math.min(now.getDate(), last.getDate()))); };
-  if (s === "today") return plus(0);
-  if (s === "tomorrow") return plus(1);
-  if (s === "day after tomorrow") return plus(2);
-  if (s === "next week") return plus(7);
-  if (s === "next month") return months(1);
-  let m = s.match(new RegExp(`(${NUM}) (day|week|month)`));
-  if (m) { const n = num(m[1]); return m[2] === "month" ? months(n) : plus(n * (m[2] === "week" ? 7 : 1)); }
-  const day = DAYS.findIndex((d) => s.endsWith(d));
-  if (day >= 0) return plus((day - now.getDay() + 7) % 7 || 7);
-  m = s.match(new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (${MONTH})`)) ?? null;
-  const r = m ? null : s.match(new RegExp(`(${MONTH}) (\\d{1,2})`));
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (m || r) {
-    const d = Number(m ? m[1] : r![2]), mo = MONTHS.indexOf((m ? m[2] : r![1]).slice(0, 3));
-    for (const y of [now.getFullYear(), now.getFullYear() + 1]) { const x = at(y, mo, d); if (x && x >= today) return isoDay(x); }
-    return undefined;
-  }
-  m = s.match(/^(\d{1,2})(?:st|nd|rd|th)$/);
-  if (m) for (let i = 0; i < 3; i++) { const x = at(now.getFullYear(), now.getMonth() + i, Number(m[1])); if (x && x >= today) return isoDay(x); }
-  return undefined;
-}
-
-/** "morning at 11", "4:30 pm", "around 5" */
-const TIME = "(?:(?: ?,)? (?:in the )?(?:early )?(?:morning|afternoon|evening|night))?(?:(?: (?:at|around|about|by))+ \\d{1,2}(?:[:.]\\d{2})?(?: ?(?:[ap]\\.?m\\b\\.?|o'?clock))?(?: in the (?:morning|afternoon|evening))?| \\d{1,2}(?:[:.]\\d{2})? ?[ap]\\.?m\\b\\.?)?";
-/** The clock time in a piece of speech, as HH:MM. With no am or pm, 1 to 7 is taken as the afternoon. */
-export function spokenTime(text: string): string | undefined {
-  const s = text.toLowerCase(), m = s.match(/(?:\b(?:at|around|about|by) (\d{1,2})(?:[:.](\d{2}))?(?! ?(?:\d|days?|weeks?|months?|st\b|nd\b|rd\b|th\b))(?: ?([ap])\.?m)?|\b(\d{1,2})(?:[:.](\d{2}))? ?([ap])\.?m\b)/);
-  if (!m) return undefined;
-  let h = Number(m[1] ?? m[4]); const min = m[2] ?? m[5] ?? "00", half = m[3] ?? m[6] ?? (/morning/.test(s) ? "a" : /afternoon|evening|night/.test(s) ? "p" : h >= 8 && h < 12 ? "a" : "p");
-  if (h < 1 || Number(min) > 59 || h > 23) return undefined;
-  if (h <= 12) h = (h % 12) + (half === "p" ? 12 : 0);
-  return `${String(h).padStart(2, "0")}:${min}`;
-}
 
 // ------------------------------------------------------------------ vocabulary
 const SQFT = "(?:square (?:feet|foot|ft)|sq\\.? ?(?:feet|foot|ft)|sqft|(?:ft|feet)\\.? ?(?:²|\\^2|2(?!\\d))|square)(?![a-z])";
@@ -124,8 +76,10 @@ const PATTERNS: [RegExp, (m: RegExpExecArray, o: Spoken, now: Date, t: string) =
     const d = m[0].replace(/\D/g, "").slice(-10);
     if (!o.contact_phone) o.contact_phone = d; else if (o.contact_phone !== d && !o.alternate_phone) o.alternate_phone = d;
   }],
-  [new RegExp(`\\b(?:(?:so |and |please |i(?: wi|')ll |i have to |need to |have to |(?:i )?am (?:supposed|going) to |should |must )*(?:follow(?:ing)?[- ]?up|(?:a )?call(?: back)?|call(?: (?:him|her|them|(?!(?:was|is|has|had|went|from|today|tomorrow|dropped|ended|done|cut|made|connected|got|not|didn|log|list)\\b)[a-z]+(?: [a-z]+)?))?(?: back)?|give (?:him|her|them|[a-z]+) a (?:call|ring)|(?:speak|talk|ring|meet|meeting)(?: (?:(?:to|with) )?(?:him|her|them|[a-z]+))?(?: again)?|remind me|visit(?: again)?|get back|connect(?: again)?)(?: (?:date|with|to|him|her|them|is|again|by|back|scheduled|fixed))*${TIME}(?: (?:on|for|by|at))?(?: the)?) (${WHEN})${TIME}(?![a-z])`, "gi"), setNext],
+  [new RegExp(`\\b(?:(?:so |and |please |i(?: wi|')ll |i have to |need to |have to |(?:i )?am (?:supposed|going) to |should |must )*(?:follow(?:ing)?[- ]?up|(?:a )?call(?: back)?|call(?: (?:him|her|them|(?!(?:was|is|has|had|went|from|today|tomorrow|dropped|ended|done|cut|made|connected|got|not|didn|log|list)\\b)[a-z]+(?: [a-z]+)?))?(?: back)?|give (?:him|her|them|[a-z]+) a (?:call|ring)|(?:speak|talk|ring|meet|meeting)(?: (?:(?:to|with) )?(?:him|her|them|[a-z]+))?(?: again)?|remind me|visit(?: again)?|connect(?: again)?|(?:get in touch|reach out|touch base|check(?: back)?(?: in)?|catch up|get back|come back|go back)(?: (?:to|with) (?:him|her|them|[a-z]+(?: [a-z]+)?))?(?: again)?|(?:message|text|ping|whatsapp|e?mail|remind|see|meet) (?:him|her|them|me)|(?:set |keep |put )?(?:an? |the |my )?(?:reminder|next (?:call|meeting|visit|follow[- ]?up|date))|schedule(?: (?:an?|the|our))?(?: (?:call|meeting|visit|follow[- ]?up))?(?: with (?:him|her|them|[a-z]+))?)(?: (?:date|with|to|him|her|them|is|again|by|back|scheduled|fixed|sometime|maybe|probably|then))*${TIME}(?: (?:on|for|by|at|around|before))?(?: the)?) (${WHEN})${TIME}(?![a-z])`, "gi"), setNext],
   [new RegExp(`\\b(${WHEN})${TIME},? (?:i|we)(?: (?:have|need|want|am supposed|are supposed|am going|plan) to| will|'ll| should| must)(?: [a-z]+)? ${ERRAND}\\b(?!(?: [a-z]+){0,3}${TIME} ${WHEN})`, "gi"), setNext],
+  [new RegExp(`\\b(${AHEAD})${TIME},? (?:and |so |then |please )*${ERRAND}(?: back)?(?: (?:to |with )?(?:him|her|them|[a-z]+))?\\b(?!(?: [a-z]+){0,3}${TIME} ${WHEN})`, "gi"), setNext],
+  [new RegExp(`\\b(?!today)(${WHEN})${TIME},? (?:and |so )*${ERRAND}(?: (?:him|her|them))?(?: (?:back|again))? then\\b`, "gi"), setNext],
   [new RegExp(`\\b${PERSON}(?: (?:is|was|will be)|'s) (?=${ROLE}\\b)`, "g"), (m, o) => {
     const k = /architect|designer/.test(m[2]) ? "architect_name" : /contractor|builder/.test(m[2]) ? "contractor_name" : "contact_name"; if (!o[k]) o[k] = m[1];
   }],
@@ -175,7 +129,7 @@ function setWho(t: string, o: Spoken) {
   else if (/\b(?:not|isn't) (?:the )?(?:a )?decision ?maker\b|\b(?:owner|boss|sir|client|director|partner|architect|head office) (?:will )?(?:decides?|takes? the decision|makes? the decision)\b|\bneeds? (?:the )?(?:owner|boss|client|director)(?:'s)? approval\b/i.test(t)) o.decides = "Someone else";
   if (!o.firm_type && o.company_name) o.firm_type = /\barchitects\b/i.test(o.company_name) ? "Architecture firm" : /\binteriors\b/i.test(o.company_name) ? "Interior design firm" : /\b(?:builders|developers|realty|estates)\b/i.test(o.company_name) ? "Builder or developer" : /\bconsultants\b/i.test(o.company_name) ? "Consultant" : undefined;
 }
-function setNext(m: RegExpExecArray, o: Spoken, now: Date) { const d = spokenDate(m[1], now); if (d) { o.followup_date = d; const at = spokenTime(m[0].replace(m[1], " ")); if (at) o.followup_time = at; else delete o.followup_time; } }
+function setNext(m: RegExpExecArray, o: Spoken, now: Date) { const w = spokenWhen(m[1], m[0], now); if (w) { o.followup_date = w.date; if (w.time) o.followup_time = w.time; else delete o.followup_time; } }
 /** Several projects in one breath: kept together in words, because a lead has room for only one size and one address. */
 function setProjects(t: string, o: Spoken) {
   const count = t.match(new RegExp(`\\b(${NUM}|couple of)(?: (?:ongoing|running|current|new|live|big|small|more|different|upcoming))* (?:projects|sites)\\b`, "i")), pair = t.match(new RegExp(`\\b(${NUM})(?: ?${SQFT})? and (?:another|the other|the second|other)(?: one| project)?(?: is| was| of)* (${NUM}) ?${SQFT}`, "i"));
@@ -189,6 +143,7 @@ function setProjects(t: string, o: Spoken) {
 }
 function setStage(m: RegExpExecArray, o: Spoken) { const hit = STAGE_WORDS.find(([w]) => new RegExp(`^(?:${w})$`, "i").test(m[1])); if (hit) o.stage = hit[1]; }
 
+const ABOUT_ELSE = /\b(?:complet|finish|finali|ready|start|begin|possession|hand ?over|deliver|dispatch|arriv|come|coming|need|want|requir|order|material|mov|launch|open|done|will|going|gone|met|visit|spoke|was|were|came|sent|since|last|paid|pay|due|within|expect|plan|by|till|until|leav|back|return|busy|available|free|call|drop)/i;
 const LABELS: [Key, RegExp][] = [
   ["site_name", /\b(?:site name is|site name|site is called|site called|name of the site is|project name is|project name|project is called|project called|(?:i |we )?(?:just )?visited(?: the)?(?: site (?:of|called|at))?|(?:he is |she is )?(?:the )?owner of(?= (?!the site|this|that|a )))(?=\s|$)/gi],
   ["architect_name", /\b(?:(?:the |their |his |an )?architect(?:'s)?(?: name)?(?: is| was)?)\b(?! visit)/gi],
@@ -218,6 +173,9 @@ export function parseVoice(text: string, now = new Date()): Spoken {
   for (const [re, fn] of PATTERNS) { re.lastIndex = 0; let m; while ((m = re.exec(t))) { const mm = m; hits.push({ start: m.index, end: m.index + m[0].length, apply: (o) => fn(mm, o, now, t) }); } }
   const free = (s: number, e: number) => !hits.some((h) => h.apply && s < h.end && e > h.start);
   for (const [key, re] of LABELS) { re.lastIndex = 0; let m; while ((m = re.exec(t))) if (free(m.index, m.index + m[0].length)) hits.push({ start: m.index, end: m.index + m[0].length, key }); }
+  // a day on its own at the very end ("... next week at 4") is when to speak next, unless the sentence was about something else
+  const tail = t.match(new RegExp(`(?:^|\\s)(?:(?:next|then|again|maybe|probably|on|the) )*(${WHEN})${TIME}[.!]?$`, "i"));
+  if (tail && !/today$/i.test(tail[1]) && free(tail.index!, t.length) && !ABOUT_ELSE.test(t.slice(0, tail.index).split(/[.;!?]/).pop()!.trim().split(" ").slice(-7).join(" "))) hits.push({ start: tail.index!, end: t.length, apply: (o) => setNext(tail as RegExpExecArray, o, now) });
   hits.sort((a, b) => a.start - b.start || b.end - a.end);
   const used: Hit[] = []; for (const h of hits) if (!used.length || h.start >= used[used.length - 1].end) used.push(h);
 

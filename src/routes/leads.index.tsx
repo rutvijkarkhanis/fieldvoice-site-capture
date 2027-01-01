@@ -13,6 +13,7 @@ import { callName, every, LEAD, type Lead } from "@/lib/today";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/leads/")({
+  validateSearch: (s: Record<string, unknown>): { status?: string } => ((STATUSES as readonly unknown[]).includes(s.status) ? { status: s.status as string } : {}),
   head: () => ({ meta: [{ title: "People — Cunstruct CRM" }] }),
   component: () => <AppShell bare><People /></AppShell>,
 });
@@ -23,14 +24,14 @@ const BY: [string, string, (l: Lead) => (string | null | undefined)[]][] = [["fi
 function People() {
   const { data, error, refetch } = useQuery({ queryKey: ["people"], queryFn: () => every<Lead>((a, b) => supabase.from("leads").select(LEAD).order("updated_at", { ascending: false }).order("id").range(a, b)) });
   const { data: copied, isError: lost, refetch: again } = useCopied(), [which, setWhich] = useState<"new" | "old">("new");
-  const [q, setQ] = useState(""), [status, setStatus] = useState<string | null>(null), [by, setBy] = useState<Record<string, string>>({}), [shown, setShown] = useState(PAGE);
+  const [q, setQ] = useState(""), [status, setStatus] = useState<string | null>(Route.useSearch().status ?? null), [by, setBy] = useState<Record<string, string>>({}), [shown, setShown] = useState(PAGE);
   const both = useMemo(() => { const w = q.toLowerCase().trim().split(/\s+/).filter(Boolean), n = q.replace(/\D/g, ""); return (data ?? []).filter((l) => { const t = [l.site_name, l.contact_name, l.architect_name, l.site_address, l.company_name, l.firm_type, l.person_role, l.city, ...(l.project_kinds ?? [])].join(" ").toLowerCase(); return !w.length || w.every((x) => t.includes(x)) || (n.length >= 4 && (l.contact_phone ?? "").replace(/\D/g, "").includes(n)); }); }, [data, q]);
   const old = both.filter((l) => copied?.has(l.id)), side = which === "old" ? old : both.filter((l) => !copied?.has(l.id)), fits = (l: Lead, but?: string) => BY.every(([k, , get]) => k === but || !by[k] || get(l).includes(by[k])), found = side.filter((l) => fits(l));
   const menus = BY.map(([k, any, get]) => { const n = new Map<string, number>(); side.filter((l) => fits(l, k)).forEach((l) => get(l).forEach((v) => v && n.set(v, (n.get(v) ?? 0) + 1))); if (by[k] && !n.has(by[k])) n.set(by[k], 0); return { k, any, all: [...n].sort((a, b) => b[1] - a[1]) }; }).filter((m) => m.all.length);
   const list = found.filter((l) => !status || l.status === status), counts = STATUSES.map((s) => [s, found.filter((l) => l.status === s).length] as const).filter(([, n]) => n);
   return (
     <div className="px-4 pt-[max(env(safe-area-inset-top),1.25rem)]">
-      <h1 className="px-1 text-[2.6rem] leading-none">People</h1>
+      <h1 className="px-1 text-[1.875rem] leading-none">People</h1>
       <div className="sticky top-0 z-20 -mx-4 bg-background px-4 pb-2 pt-4">
         <label className="flex h-14 items-center gap-3 rounded-full bg-card px-5"><Search className="h-5 w-5 text-muted-foreground" /><span className="sr-only">Find someone</span><input value={q} onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} placeholder="Name, site or number" className="min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-muted-foreground" />{q && <button type="button" aria-label="Clear" onClick={() => setQ("")} className="-mr-3 grid h-11 w-11 place-items-center"><X className="h-5 w-5" /></button>}</label>
         {!!copied?.size && <div className="mt-3"><Sides value={which} onChange={(v) => { setWhich(v); setStatus(null); setBy({}); setShown(PAGE); }} counts={{ new: both.length - old.length, old: old.length }} /></div>}

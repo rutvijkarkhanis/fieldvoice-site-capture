@@ -6,6 +6,7 @@ import { isoDay } from "./voice-parse";
 export const LEAD = "id, site_name, contact_name, architect_name, contact_phone, site_address, status, priority, stage, num_floors, company_name, person_role, firm_type, project_kinds, city, created_at, updated_at";
 export type Lead = { id: string; site_name: string; contact_name: string | null; architect_name: string | null; contact_phone: string | null; site_address: string | null; status: string; priority: string; stage: string | null; num_floors: number | null; company_name?: string | null; person_role?: string | null; firm_type?: string | null; project_kinds?: string[] | null; city?: string | null; created_at: string; updated_at: string };
 export type Turn = { lead: Lead; why: string; late: boolean; note: string | null; days: number };
+export type Ahead = { lead: Lead; date: string; time: string | null };
 /** A day you can finish: everything promised for today, then the quietest people up to this many. */
 export const DAY = 8;
 
@@ -35,9 +36,9 @@ export function planDay(everyone: Lead[], dates: Fu[], log: Act[], now = new Dat
   for (const l of leads) if (!next.has(l.id) && !reached.has(l.id)) { const d = quietDays(l, last.get(l.id), now); if (d !== null) quiet.push({ lead: l, d, days: d, late: false, note: null, why: `Quiet for ${d} days` }); }
   const heat = (l: Lead) => (l.priority === "Hot" ? 0 : l.priority === "Cold" ? 2 : 1);
   quiet.sort((a, b) => heat(a.lead) - heat(b.lead) || b.d - a.d);
-  const room = Math.max(0, DAY - due.length), later = [...next].filter(([, f]) => f.due_date > today).map(([id, f]) => ({ lead: by.get(id)!, date: f.due_date }));
+  const room = Math.max(0, DAY - due.length), later = [...next].filter(([, f]) => f.due_date > today).map(([id, f]): Ahead => ({ lead: by.get(id)!, date: f.due_date, time: f.due_time }));
   const dueIds = new Set(due.map((t) => t.lead.id));
-  return { turns: [...due, ...quiet.slice(0, room)], waiting: Math.max(0, quiet.length - room), done: [...reached].filter((id) => !dueIds.has(id)).length, later, total: everyone.length };
+  return { turns: [...due, ...quiet.slice(0, room)], waiting: Math.max(0, quiet.length - room), done: [...reached].filter((id) => !dueIds.has(id)).length, later, total: everyone.length, people: everyone.filter((l) => !copied.has(l.id)).sort((a, b) => b.created_at.localeCompare(a.created_at)) };
 }
 
 export async function loadDay() {

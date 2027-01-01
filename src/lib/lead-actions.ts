@@ -18,11 +18,12 @@ export async function setNextFollowUp(leadId: string, userId: string, date: stri
   if (done.length) { const { error } = await supabase.from("followups").update({ status: "Completed" }).in("id", done); if (error) throw error; }
 }
 
-/** One date per lead: moving it replaces every pending one. */
-export async function moveFollowUp(leadId: string, userId: string, date: string) {
+/** One date per lead: moving it replaces every pending one. A time of `null` clears it; left out, a time already on that day stays. */
+export async function moveFollowUp(leadId: string, userId: string, date: string, time?: string | null, note: string | null = null) {
   const old = await supabase.from("followups").select("id,due_date").eq("lead_id", leadId).eq("status", "Pending");
   if (old.error) throw old.error;
-  if (!old.data.some((f) => f.due_date === date)) { const { error } = await supabase.from("followups").insert({ lead_id: leadId, user_id: userId, due_date: date, reminder_notes: null }); if (error) throw error; }
+  if (!old.data.some((f) => f.due_date === date)) { const { error } = await supabase.from("followups").insert({ lead_id: leadId, user_id: userId, due_date: date, due_time: time ?? null, reminder_notes: note }); if (error) throw error; }
+  else if (time !== undefined) { const { error } = await supabase.from("followups").update({ due_time: time }).eq("lead_id", leadId).eq("status", "Pending").eq("due_date", date); if (error) throw error; }
   const rest = old.data.filter((f) => f.due_date !== date).map((f) => f.id);
   if (rest.length) { const { error } = await supabase.from("followups").update({ status: "Completed" }).in("id", rest); if (error) throw error; }
 }
@@ -43,7 +44,7 @@ export async function saveUpdate(leadId: string, userId: string, text: string, c
   const patch = Object.assign({}, ...changes.map((c) => c.patch ?? {}));
   if (Object.keys(patch).length) await patchLead(leadId, patch);
   const next = changes.find((c) => c.date);
-  if (next?.date) await setNextFollowUp(leadId, userId, next.date, text.trim().slice(0, 300), next.time ?? null);
+  if (next?.date) await moveFollowUp(leadId, userId, next.date, next.time, text.trim().slice(0, 300)); // what was just said replaces any earlier plan
   await log(leadId, userId, "Voice update", changes.map((c) => `${c.label}: ${c.value}`).join(" · ") || null, text.trim());
 }
 

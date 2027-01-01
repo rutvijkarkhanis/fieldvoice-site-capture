@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { changesFor } from "@/lib/changes";
 import { PRODUCTS } from "@/lib/constants";
+import { ideasForNew, ideasForUpdate } from "@/lib/prompts";
 import { loadDraft, openedContact, saveDraft, setOpened } from "@/lib/draft";
 import { saveLead, saveUpdate, toForm, type LeadForm } from "@/lib/lead-actions";
 import { useSpeech } from "@/lib/use-speech";
@@ -15,6 +16,7 @@ import { parseVoice, type Source } from "@/lib/voice-parse";
 import { cn } from "@/lib/utils";
 import { CORE, DetailRow, FOLDS, Folds, shownValue, type Key } from "./Details";
 import { SiteDrawing } from "./Drawing";
+import { clock } from "./Overview";
 
 type Target = { id: string; name: string };
 const Ctx = createContext<{ open: (t?: Target) => void; here: (t: Target | null) => void }>({ open: () => {}, here: () => {} });
@@ -98,11 +100,11 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     navigator.geolocation.getCurrentPosition((p) => { setTyped((t) => ({ ...t, latitude: String(p.coords.latitude), longitude: String(p.coords.longitude) })); setLocating(false); }, () => { setLocating(false); toast.error("Couldn't get the location"); }, { enableHighAccuracy: true, timeout: 10000 });
   };
   const fact = (k: keyof LeadForm) => f[k] && !(k === "priority" && f[k] === "Warm" && !typed.priority);
-  const facts = about ? changes.map((c) => c.value) : [...ORDER.filter((k) => fact(k) && k !== "exact_requirement" && k !== "followup_time").map((k) => (k === "followup_date" ? new Date(`${f[k]}T00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }) : shownValue(k, f[k]))), ...products].filter((x, i, a) => a.indexOf(x) === i);
+  const facts = about ? changes.map((c) => c.value) : [...ORDER.filter((k) => fact(k) && k !== "exact_requirement" && k !== "followup_time").map((k) => (k === "followup_date" ? new Date(`${f[k]}T00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }) + (f.followup_time ? `, ${clock(f.followup_time)}` : "") : shownValue(k, f[k]))), ...products].filter((x, i, a) => a.indexOf(x) === i);
   // on show: the five that matter most, and whatever was said. Typing in a fold never moves a row.
   const top = ORDER.filter((k) => CORE.includes(k) || k === "followup_date" || (k === "followup_time" && f.followup_date) || (heard[k] && !(k === "priority" && heard[k] === "Warm")));
   const set = (k: Key, v: string) => setTyped((t) => ({ ...t, [k]: v }));
-  const asks: [string, boolean][] = about ? [["What happened?", !!text.trim()], ["What's next, and when?", !!spoken.followup_date]] : [["Who, and where?", named || !!f.site_address], ["What do they need?", !!f.exact_requirement || products.length > 0], ["When do you speak next?", !!f.followup_date]];
+  const ideas = about ? ideasForUpdate(spoken as Parameters<typeof ideasForUpdate>[0], lead, text) : ideasForNew(f, products);
 
   return (
     <Ctx.Provider value={ctx}>
@@ -118,12 +120,13 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
             {!review ? (
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className={cn("relative shrink-0", !listening ? "hidden" : text ? "h-[17svh]" : "h-[27svh]")}><SiteDrawing className="h-full w-full" stage={about ? spoken.stage ?? lead?.stage : f.stage} floors={about ? lead?.num_floors : Number(f.num_floors) || null} /></div>
+                <div className={cn("relative shrink-0", listening && text ? "h-[14svh]" : "hidden")}><SiteDrawing className="h-full w-full" stage={about ? spoken.stage ?? lead?.stage : f.stage} floors={about ? lead?.num_floors : Number(f.num_floors) || null} /></div>
                 <div className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-hidden py-5", listening && "justify-end")}>
-                  {text && !typing ? <p aria-live="polite" className="display shrink-0 text-[1.55rem] leading-[1.2]">{text.length > 110 ? `… ${text.slice(-105).replace(/^\S*\s/, "")}` : text}</p> : (
-                    <ul className="space-y-2">{asks.map(([q]) => <li key={q} className="display text-[1.7rem] leading-tight text-muted-foreground">{q}</li>)}</ul>)}
-                  {facts.length > 0 && <ul aria-label="Understood" className="flex shrink-0 flex-wrap gap-1.5">{facts.map((x) => <li key={x} className="rise max-w-full truncate rounded-full bg-primary/15 px-3 py-1 text-[0.95rem] font-medium text-primary">{x}</li>)}</ul>}
-                  {text && <ul className="flex shrink-0 flex-col gap-1 text-base">{asks.map(([q, done]) => <li key={q} className={cn("flex items-center gap-1.5", done ? "text-muted-foreground" : "font-semibold")}>{done ? <Check className="h-5 w-5 text-primary" /> : <span className="grid h-5 w-5 place-items-center"><span className="h-2 w-2 rounded-full bg-foreground" /></span>}{q}</li>)}</ul>}
+                  {text && !typing ? <p aria-live="polite" className="display shrink-0 text-[1.25rem] leading-[1.2]">{text.length > 110 ? `… ${text.slice(-105).replace(/^\S*\s/, "")}` : text}</p> : (
+                    <p className="display shrink-0 text-[1.375rem] leading-tight">Just talk.<span className="mt-1 block font-sans text-base font-normal tracking-normal text-muted-foreground">A few things you could mention, if you like</span></p>)}
+                  {facts.length > 0 && <ul aria-label="Understood" className="flex shrink-0 flex-wrap gap-1.5">{facts.map((x) => <li key={x} className="rise max-w-full truncate rounded-full bg-primary/15 px-3 py-1 text-[0.875rem] font-medium text-primary">{x}</li>)}</ul>}
+                  {text && !typing && ideas.length > 0 && <p className="-mb-2 shrink-0 text-sm text-muted-foreground">If you like, also</p>}
+                  {!typing && ideas.length > 0 && <ul aria-label="Ideas" className={cn("min-h-0 overflow-hidden", text ? "space-y-1.5" : "space-y-2.5")}>{ideas.slice(0, text ? 3 : 6).map((x) => <li key={x.key} className="rise leading-snug"><span className="font-semibold">{x.about}</span> <span className="block truncate text-muted-foreground">{x.say}</span></li>)}</ul>}
                   {error && <p role="alert" className="text-base font-medium">{error}</p>}
                   {!listening && <textarea ref={box} aria-label="What you said" rows={4} value={text} onChange={(e) => { setTyping(true); setText(e.target.value); }} placeholder="Type, or use your keyboard's mic" className="w-full shrink-0 rounded-2xl border border-input bg-card p-4 text-lg" />}
                 </div>
@@ -159,7 +162,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
                   <label className="grid grid-cols-[7rem_1fr] items-center"><span className="text-muted-foreground">Met through</span><select className="w-full bg-transparent py-3 text-lg font-semibold" value={source} onChange={(e) => setMet(e.target.value as Source)}><option value="Field Visit">Site visit</option><option value="Architect Visit">Architect visit</option><option value="Meta Ads">Meta ad</option></select></label>} />}
                 <details className="text-base"><summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">Your words, saved in full</summary><textarea aria-label="What you said" rows={5} value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-2xl border border-input bg-card p-4 text-lg" /></details>
                 {!about && !asking && (
-                  <div className="grid grid-cols-2 gap-2 text-[0.95rem] font-medium">
+                  <div className="grid grid-cols-2 gap-2 text-[0.875rem] font-medium">
                     <label className="flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-secondary"><Camera className="h-5 w-5" />{photos.length ? `${photos.length} photo${photos.length > 1 ? "s" : ""}` : "Photo"}<input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => { const got = Array.from(e.target.files ?? []); setPhotos((p) => [...p, ...got]); e.target.value = ""; }} /></label>
                     <button type="button" onClick={locate} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-secondary">{locating ? <Loader2 className="h-5 w-5 animate-spin" /> : f.latitude ? <Check className="h-5 w-5 text-primary" /> : <MapPin className="h-5 w-5" />}{f.latitude ? "Pinned" : "I'm here"}</button>
                   </div>)}

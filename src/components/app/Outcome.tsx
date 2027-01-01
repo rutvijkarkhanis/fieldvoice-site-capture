@@ -28,7 +28,7 @@ export function Outcome({ o }: { o: Opened }) {
   };
   return (
     <section aria-label="What happened?" className="paper rise space-y-4 rounded-3xl p-5">
-      <h2 className="text-[1.7rem] leading-tight">{o.kind === "message" ? `Did it go to ${o.name}?` : `How did it go with ${o.name}?`}</h2>
+      <h2 className="text-[1.375rem] leading-tight">{o.kind === "message" ? `Did it go to ${o.name}?` : `How did it go with ${o.name}?`}</h2>
       {o.kind === "message" ? (
         <>
           {media.length > 0 && (isError ? <button type="button" onClick={() => refetch()} className={`${big} bg-secondary`}>Couldn't load {what}. Try again</button>
