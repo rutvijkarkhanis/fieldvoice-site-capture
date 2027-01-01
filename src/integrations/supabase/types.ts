@@ -160,6 +160,12 @@ export type Database = {
       }
       leads: {
         Row: {
+          person_role: string | null
+          firm_type: string | null
+          project_kinds: string[] | null
+          city: string | null
+          live_projects: number | null
+          decides: string | null
           alternate_phone: string | null
           architect_name: string | null
           assigned_to: string | null
@@ -188,6 +194,12 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          person_role?: string | null
+          firm_type?: string | null
+          project_kinds?: string[] | null
+          city?: string | null
+          live_projects?: number | null
+          decides?: string | null
           alternate_phone?: string | null
           architect_name?: string | null
           assigned_to?: string | null
@@ -216,6 +228,12 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          person_role?: string | null
+          firm_type?: string | null
+          project_kinds?: string[] | null
+          city?: string | null
+          live_projects?: number | null
+          decides?: string | null
           alternate_phone?: string | null
           architect_name?: string | null
           assigned_to?: string | null

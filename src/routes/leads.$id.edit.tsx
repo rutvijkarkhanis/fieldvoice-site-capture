@@ -1,17 +1,13 @@
 import { createFileRoute, useNavigate, useBlocker, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
-import { STAGES, STATUSES, PRIORITIES, PROJECT_TYPES, PRODUCTS } from "@/lib/constants";
-import { cn } from "@/lib/utils";
+import { CORE, DetailRow, Folds } from "@/components/app/Details";
+import { emptyLead, whoPatch, type LeadForm } from "@/lib/lead-actions";
 import { DuplicateWarning } from "@/components/leads/DuplicateWarning";
 import { Save, Loader2, Trash2, Camera } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -22,49 +18,8 @@ export const Route = createFileRoute("/leads/$id/edit")({
   component: () => <AppShell title="Edit details"><EditLead /></AppShell>,
 });
 
-type Form = {
-  site_name: string; contact_name: string; contact_phone: string; alternate_phone: string;
-  company_name: string; architect_name: string; contractor_name: string;
-  site_address: string; landmark: string;
-  project_type: string; project_size_sqft: string; num_floors: string; estimated_budget: string; expected_completion: string;
-  stage: string; status: string; priority: string;
-  notes: string;
-  exact_requirement: string;
-  followup_date: string;
-};
-
-const empty: Form = {
-  site_name: "", contact_name: "", contact_phone: "", alternate_phone: "",
-  company_name: "", architect_name: "", contractor_name: "",
-  site_address: "", landmark: "",
-  project_type: "", project_size_sqft: "", num_floors: "", estimated_budget: "", expected_completion: "",
-  stage: "", status: "New", priority: "Warm", notes: "", exact_requirement: "", followup_date: "",
-};
-
-function fromLead(l: any): Form {
-  return {
-    site_name: l.site_name ?? "",
-    contact_name: l.contact_name ?? "",
-    contact_phone: l.contact_phone ?? "",
-    alternate_phone: l.alternate_phone ?? "",
-    company_name: l.company_name ?? "",
-    architect_name: l.architect_name ?? "",
-    contractor_name: l.contractor_name ?? "",
-    site_address: l.site_address ?? "",
-    landmark: l.landmark ?? "",
-    project_type: l.project_type ?? "",
-    project_size_sqft: l.project_size_sqft != null ? String(l.project_size_sqft) : "",
-    num_floors: l.num_floors != null ? String(l.num_floors) : "",
-    estimated_budget: l.estimated_budget != null ? String(l.estimated_budget) : "",
-    expected_completion: l.expected_completion ?? "",
-    stage: l.stage ?? "",
-    status: l.status ?? "New",
-    priority: l.priority ?? "Warm",
-    notes: l.notes ?? "",
-    exact_requirement: l.exact_requirement ?? "",
-    followup_date: "",
-  };
-}
+type Form = LeadForm;
+const fromLead = (l: any): Form => Object.fromEntries(Object.entries(emptyLead).map(([k, v]) => [k, l[k] == null ? v : Array.isArray(l[k]) ? l[k].join(", ") : String(l[k])])) as Form;
 
 function EditLead() {
   const { id } = Route.useParams();
@@ -78,6 +33,7 @@ function EditLead() {
   const [newPhotos, setNewPhotos] = useState<File[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const saved = useRef(false); // leaving after a save never asks
   const initialRef = useRef<{ form: Form; products: string[] } | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -106,7 +62,7 @@ function EditLead() {
         const draft = JSON.parse(raw);
         if (draft && draft.savedAt && (Date.now() - draft.savedAt < 7 * 86_400_000)) {
           if (confirm("Resume unsaved draft from earlier?")) {
-            setF(draft.form);
+            setF({ ...baseForm, ...draft.form });
             setProducts(draft.products ?? data.products);
             setDirty(true);
             restored = true;
@@ -133,7 +89,7 @@ function EditLead() {
   // Block navigation when dirty
   useBlocker({
     shouldBlockFn: () => {
-      if (!dirty) return false;
+      if (!dirty || saved.current) return false;
       return !confirm("You have unsaved changes. Leave anyway?");
     },
   });
@@ -150,11 +106,6 @@ function EditLead() {
     setF((p) => p ? ({ ...p, [k]: v }) : p);
     setDirty(true);
   };
-  const toggleProduct = (p: string) => {
-    setProducts((cur) => cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]);
-    setDirty(true);
-  };
-
   const addPhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     setNewPhotos((p) => [...p, ...files]);
@@ -169,11 +120,12 @@ function EditLead() {
 
   const save = async () => {
     if (!f || !user) return;
-    if (!f.site_name.trim()) { toast.error("Site name required"); return; }
+    if (![f.site_name, f.company_name, f.contact_name].some((x) => x.trim())) { toast.error("Add a name first"); return; }
     setSaving(true);
     try {
       const payload: any = {
-        site_name: f.site_name,
+        ...whoPatch(f),
+        site_name: f.site_name.trim() || f.company_name.trim() || f.contact_name.trim(),
         contact_name: f.contact_name || null,
         contact_phone: f.contact_phone || null,
         alternate_phone: f.alternate_phone || null,
@@ -214,16 +166,9 @@ function EditLead() {
         await supabase.from("photos").insert({ lead_id: id, user_id: user.id, image_url: pub.publicUrl, image_type: "site" });
       }
 
-      // Optional new follow-up
-      if (f.followup_date) {
-        await supabase.from("followups").insert({
-          lead_id: id, user_id: user.id, due_date: f.followup_date, reminder_notes: "Scheduled from edit",
-        });
-      }
-
       localStorage.removeItem(draftKey);
-      setDirty(false);
-      toast.success("Lead saved");
+      saved.current = true; setDirty(false);
+      toast.success("Saved");
       nav({ to: "/leads/$id", params: { id } });
     } catch (e: any) {
       toast.error(e.message ?? "Save failed");
@@ -248,90 +193,10 @@ function EditLead() {
 
       <DuplicateWarning excludeId={id} phone={dupPhone} siteName={dupSite} address={dupAddr} />
 
-      <Section title="Site & Contact">
-        <Field label="Site name *"><Input value={f.site_name} onChange={(e) => set("site_name", e.target.value)} /></Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Contact"><Input value={f.contact_name} onChange={(e) => set("contact_name", e.target.value)} /></Field>
-          <Field label="Phone"><Input type="tel" value={f.contact_phone} onChange={(e) => set("contact_phone", e.target.value)} /></Field>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Alt phone"><Input type="tel" value={f.alternate_phone} onChange={(e) => set("alternate_phone", e.target.value)} /></Field>
-          <Field label="Company"><Input value={f.company_name} onChange={(e) => set("company_name", e.target.value)} /></Field>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Architect"><Input value={f.architect_name} onChange={(e) => set("architect_name", e.target.value)} /></Field>
-          <Field label="Contractor"><Input value={f.contractor_name} onChange={(e) => set("contractor_name", e.target.value)} /></Field>
-        </div>
-      </Section>
-
-      <Section title="Location">
-        <Field label="Address"><Textarea rows={2} value={f.site_address} onChange={(e) => set("site_address", e.target.value)} /></Field>
-        <Field label="Landmark"><Input value={f.landmark} onChange={(e) => set("landmark", e.target.value)} /></Field>
-      </Section>
-
-      <Section title="Project">
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Type">
-            <Select value={f.project_type} onValueChange={(v) => set("project_type", v)}>
-              <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
-              <SelectContent>{PROJECT_TYPES.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-          <Field label="Stage">
-            <Select value={f.stage} onValueChange={(v) => set("stage", v)}>
-              <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
-              <SelectContent>{STAGES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Size (sqft)"><Input type="number" value={f.project_size_sqft} onChange={(e) => set("project_size_sqft", e.target.value)} /></Field>
-          <Field label="Floors"><Input type="number" value={f.num_floors} onChange={(e) => set("num_floors", e.target.value)} /></Field>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Budget (₹)"><Input type="number" value={f.estimated_budget} onChange={(e) => set("estimated_budget", e.target.value)} /></Field>
-          <Field label="Expected end"><Input type="date" value={f.expected_completion} onChange={(e) => set("expected_completion", e.target.value)} /></Field>
-        </div>
-      </Section>
-
-      <Section title="Pipeline">
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Status">
-            <Select value={f.status} onValueChange={(v) => set("status", v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-          <Field label="Priority">
-            <Select value={f.priority} onValueChange={(v) => set("priority", v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{PRIORITIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-        </div>
-        <Field label="New follow-up date (optional)"><Input type="date" value={f.followup_date} onChange={(e) => set("followup_date", e.target.value)} /></Field>
-      </Section>
-
-      <Section title="Product Interests">
-        <div className="flex flex-wrap gap-1.5">
-          {PRODUCTS.map((p) => (
-            <button type="button" key={p} onClick={() => toggleProduct(p)}
-              className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border-2 transition-colors",
-                products.includes(p) ? "bg-primary text-primary-foreground border-primary" : "border-border bg-card")}>
-              {p}
-            </button>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Notes">
-        <Textarea rows={4} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
-      </Section>
-
-      <Section title="Exact Material Requirement">
-        <p className="text-xs text-muted-foreground">Quantity, brand, specifications, customer comments.</p>
-        <Textarea rows={4} value={f.exact_requirement} onChange={(e) => set("exact_requirement", e.target.value)} placeholder="e.g. 500 kg Birla White wall putty" />
-      </Section>
+      <section aria-label="Details" className="paper rounded-3xl px-5 py-2">
+        {CORE.map((k) => <DetailRow key={k} k={k} value={f[k]} onChange={(v) => set(k, v)} />)}
+      </section>
+      <Folds f={f} set={set} skip={["projects_handled"]} products={products} setProducts={(p) => { setProducts(p); setDirty(true); }} />
 
       <Section title="Photos">
         <label>
@@ -383,7 +248,4 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       {children}
     </CardContent></Card>
   );
-}
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="space-y-1"><Label className="text-sm text-muted-foreground">{label}</Label>{children}</div>;
 }

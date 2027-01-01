@@ -3,8 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { QUIET_AFTER, quietDays } from "./follow-up";
 import { isoDay } from "./voice-parse";
 
-export const LEAD = "id, site_name, contact_name, architect_name, contact_phone, site_address, status, priority, stage, num_floors, created_at, updated_at";
-export type Lead = { id: string; site_name: string; contact_name: string | null; architect_name: string | null; contact_phone: string | null; site_address: string | null; status: string; priority: string; stage: string | null; num_floors: number | null; created_at: string; updated_at: string };
+export const LEAD = "id, site_name, contact_name, architect_name, contact_phone, site_address, status, priority, stage, num_floors, company_name, person_role, firm_type, project_kinds, city, created_at, updated_at";
+export type Lead = { id: string; site_name: string; contact_name: string | null; architect_name: string | null; contact_phone: string | null; site_address: string | null; status: string; priority: string; stage: string | null; num_floors: number | null; company_name?: string | null; person_role?: string | null; firm_type?: string | null; project_kinds?: string[] | null; city?: string | null; created_at: string; updated_at: string };
 export type Turn = { lead: Lead; why: string; late: boolean; note: string | null; days: number };
 /** A day you can finish: everything promised for today, then the quietest people up to this many. */
 export const DAY = 8;

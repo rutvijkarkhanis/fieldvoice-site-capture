@@ -3,16 +3,17 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Camera, Check, Loader2, MapPin, Mic, Plus, Square, X } from "lucide-react";
+import { Camera, Check, Loader2, MapPin, Mic, Square, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { changesFor } from "@/lib/changes";
-import { PRIORITIES, PRODUCTS, PROJECT_TYPES, STAGES } from "@/lib/constants";
-import { carried, loadDraft, openedContact, saveDraft, setOpened } from "@/lib/draft";
+import { PRODUCTS } from "@/lib/constants";
+import { loadDraft, openedContact, saveDraft, setOpened } from "@/lib/draft";
 import { saveLead, saveUpdate, toForm, type LeadForm } from "@/lib/lead-actions";
 import { useSpeech } from "@/lib/use-speech";
 import { parseVoice, type Source } from "@/lib/voice-parse";
 import { cn } from "@/lib/utils";
+import { CORE, DetailRow, FOLDS, Folds, shownValue, type Key } from "./Details";
 import { SiteDrawing } from "./Drawing";
 
 type Target = { id: string; name: string };
@@ -20,16 +21,13 @@ const Ctx = createContext<{ open: (t?: Target) => void; here: (t: Target | null)
 /** `open()` starts listening in the same tap. On a person's page (`here`) the words are about that person. */
 export const useCapture = () => useContext(Ctx);
 
-const FIELDS: [keyof LeadForm, string, (readonly string[])?][] = [
-  ["site_name", "Site"], ["contact_name", "Person"], ["contact_phone", "Phone"], ["alternate_phone", "Other phone"], ["architect_name", "Architect"], ["contractor_name", "Contractor"], ["company_name", "Company"], ["site_address", "Address"], ["landmark", "Landmark"],
-  ["stage", "Stage", STAGES], ["num_floors", "Floors"], ["project_type", "Type", PROJECT_TYPES], ["project_size_sqft", "Sq ft"], ["estimated_budget", "Budget ₹"], ["exact_requirement", "Needs"], ["priority", "Priority", PRIORITIES], ["projects_handled", "Projects"], ["followup_date", "Next"], ["followup_time", "At"],
-];
+const ORDER: Key[] = ["site_name", ...CORE, ...FOLDS.flatMap((x) => x.keys).filter((k) => k !== "site_name" && k !== "notes"), "followup_date", "followup_time"];
 
 export function CaptureProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const nav = useNavigate(), qc = useQueryClient();
   const [shown, setShown] = useState(false), [text, setText] = useState(""), [target, setTarget] = useState<Target | "new" | null>(null);
-  const [typed, setTyped] = useState<Partial<LeadForm>>({}), [picks, setPicks] = useState<Record<string, boolean>>({}), [photos, setPhotos] = useState<File[]>([]);
+  const [typed, setTyped] = useState<Partial<LeadForm>>({}), [picks, setPicks] = useState<Record<string, boolean>>({}), [photos, setPhotos] = useState<File[]>([]), [met, setMet] = useState<Source | undefined>();
   const [typing, setTyping] = useState(false);
   const [off, setOff] = useState<Set<string>>(new Set()), [busy, setBusy] = useState(false), [locating, setLocating] = useState(false);
   const place = useRef<Target | null>(null), box = useRef<HTMLTextAreaElement>(null), dialog = useRef<HTMLDivElement>(null);
@@ -38,17 +36,23 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
 
   const open = useCallback((t?: Target) => {
     const about = t ?? place.current, d = about ? null : loadDraft(user?.id);
-    setTarget(about); setText(d?.text ?? ""); setTyped((d?.typed as Partial<LeadForm>) ?? {}); setPicks(d?.picks ?? {}); setPhotos([]); setOff(new Set()); setTyping(false); toast.dismiss(); setShown(true);
+    setTarget(about); setText(d?.text ?? ""); setTyped((d?.typed as Partial<LeadForm>) ?? {}); setPicks(d?.picks ?? {}); setMet(d?.source as Source | undefined); setPhotos([]); setOff(new Set()); setTyping(false); toast.dismiss(); setShown(true);
     start(d?.text ?? ""); // in the same tap: iPhones refuse the microphone otherwise
   }, [start, user?.id]);
   const close = useCallback(() => { stop(); setShown(false); }, [stop]);
   const ctx = useMemo(() => ({ open, here }), [open, here]);
 
-  const spoken = useMemo(() => parseVoice(text), [text]), source: Source = spoken.source ?? "Field Visit";
-  const f = useMemo(() => toForm(spoken, typed, source), [spoken, typed, source]);
+  const spoken = useMemo(() => parseVoice(text), [text]), source: Source = met ?? spoken.source ?? "Field Visit";
+  const heard = useMemo(() => toForm(spoken, {}, source), [spoken, source]), firm = (typed.company_name ?? heard.company_name).replace(/[%,()"\\]/g, " ").trim();
+  // a firm we already know: its kind, work and city are filled in from last time
+  const { data: same } = useQuery({
+    queryKey: ["known-firm", firm.toLowerCase()], enabled: shown && !listening && (!target || target === "new") && firm.length >= 3,
+    queryFn: async () => { const { data, error } = await supabase.from("leads").select("company_name, firm_type, project_kinds, city").ilike("company_name", firm).not("firm_type", "is", null).order("updated_at", { ascending: false }).limit(1); if (error) throw error; return data[0] ?? null; },
+  });
+  const f = useMemo(() => { const k = same && firm ? { firm_type: same.firm_type ?? "", project_kinds: (same.project_kinds ?? []).join(", "), city: same.city ?? "" } : {}; return { ...toForm({ ...k, ...spoken }, typed, source) }; }, [spoken, typed, source, same, firm]);
   const products = PRODUCTS.filter((p) => picks[p] ?? spoken.products.includes(p)) as string[];
   const about = target && target !== "new" ? target : null;
-  useEffect(() => { if (shown && user && !about) saveDraft(text.trim() || Object.values(typed).some(Boolean) ? { user: user.id, text, typed: typed as Record<string, string>, picks, source: undefined } : null); }, [shown, user, about, text, typed, picks]);
+  useEffect(() => { if (shown && user && !about) saveDraft(text.trim() || Object.values(typed).some(Boolean) ? { user: user.id, text, typed: typed as Record<string, string>, picks, source: met } : null); }, [shown, user, about, text, typed, picks, met]);
   useEffect(() => { if (!shown) return; document.body.style.overflow = "hidden"; const k = (e: KeyboardEvent) => e.key === "Escape" && close(); addEventListener("keydown", k); dialog.current?.focus(); return () => { document.body.style.overflow = ""; removeEventListener("keydown", k); }; }, [shown, close]);
 
   // somebody we already know?
@@ -94,7 +98,10 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     navigator.geolocation.getCurrentPosition((p) => { setTyped((t) => ({ ...t, latitude: String(p.coords.latitude), longitude: String(p.coords.longitude) })); setLocating(false); }, () => { setLocating(false); toast.error("Couldn't get the location"); }, { enableHighAccuracy: true, timeout: 10000 });
   };
   const fact = (k: keyof LeadForm) => f[k] && !(k === "priority" && f[k] === "Warm" && !typed.priority);
-  const facts = about ? changes.map((c) => c.value) : [...FIELDS.filter(([k]) => fact(k) && k !== "exact_requirement").map(([k]) => (k === "estimated_budget" ? `₹${Number(f[k]).toLocaleString("en-IN")}` : k === "followup_date" ? new Date(`${f[k]}T00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }) : k === "num_floors" ? `${f[k]} floors` : f[k])), ...products].filter((x, i, a) => a.indexOf(x) === i);
+  const facts = about ? changes.map((c) => c.value) : [...ORDER.filter((k) => fact(k) && k !== "exact_requirement" && k !== "followup_time").map((k) => (k === "followup_date" ? new Date(`${f[k]}T00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }) : shownValue(k, f[k]))), ...products].filter((x, i, a) => a.indexOf(x) === i);
+  // on show: the five that matter most, and whatever was said. Typing in a fold never moves a row.
+  const top = ORDER.filter((k) => CORE.includes(k) || k === "followup_date" || (k === "followup_time" && f.followup_date) || (heard[k] && !(k === "priority" && heard[k] === "Warm")));
+  const set = (k: Key, v: string) => setTyped((t) => ({ ...t, [k]: v }));
   const asks: [string, boolean][] = about ? [["What happened?", !!text.trim()], ["What's next, and when?", !!spoken.followup_date]] : [["Who, and where?", named || !!f.site_address], ["What do they need?", !!f.exact_requirement || products.length > 0], ["When do you speak next?", !!f.followup_date]];
 
   return (
@@ -144,17 +151,17 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
                   </section>
                 ) : (
                   <section aria-label="Details" className="paper rounded-3xl px-5 py-2">
-                    {!fact("site_name") && !fact("contact_name") && !fact("architect_name") && !fact("company_name") && <Row label="Name" value="" onChange={(v) => setTyped((t) => ({ ...t, contact_name: v }))} />}
-                    {FIELDS.filter(([k]) => fact(k) || k in typed).map(([k, label, options]) => <Row key={k} label={label} value={f[k]} options={options} type={k === "followup_date" ? "date" : k === "followup_time" ? "time" : k.includes("phone") ? "tel" : undefined} onChange={(v) => setTyped((t) => ({ ...t, [k]: v }))} />)}
+                    {top.map((k) => <DetailRow key={k} k={k} value={f[k]} onChange={(v) => set(k, v)} />)}
                     {products.length > 0 && <div className="flex flex-wrap gap-2 py-3">{products.map((p) => <button key={p} type="button" aria-label={`Remove ${p}`} onClick={() => setPicks((x) => ({ ...x, [p]: false }))} className="flex min-h-10 items-center gap-1.5 rounded-full bg-secondary pl-3.5 pr-2.5 font-medium">{p}<X className="h-4 w-4 text-muted-foreground" /></button>)}</div>}
                   </section>)}
 
+                {!about && !asking && <Folds f={f} set={set} skip={top} products={products} setProducts={(p) => setPicks(Object.fromEntries(PRODUCTS.map((x) => [x, p.includes(x)])))} extra={
+                  <label className="grid grid-cols-[7rem_1fr] items-center"><span className="text-muted-foreground">Met through</span><select className="w-full bg-transparent py-3 text-lg font-semibold" value={source} onChange={(e) => setMet(e.target.value as Source)}><option value="Field Visit">Site visit</option><option value="Architect Visit">Architect visit</option><option value="Meta Ads">Meta ad</option></select></label>} />}
                 <details className="text-base"><summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">Your words, saved in full</summary><textarea aria-label="What you said" rows={5} value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-2xl border border-input bg-card p-4 text-lg" /></details>
                 {!about && !asking && (
-                  <div className="grid grid-cols-3 gap-2 text-[0.95rem] font-medium">
+                  <div className="grid grid-cols-2 gap-2 text-[0.95rem] font-medium">
                     <label className="flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-secondary"><Camera className="h-5 w-5" />{photos.length ? `${photos.length} photo${photos.length > 1 ? "s" : ""}` : "Photo"}<input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => { const got = Array.from(e.target.files ?? []); setPhotos((p) => [...p, ...got]); e.target.value = ""; }} /></label>
                     <button type="button" onClick={locate} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-secondary">{locating ? <Loader2 className="h-5 w-5 animate-spin" /> : f.latitude ? <Check className="h-5 w-5 text-primary" /> : <MapPin className="h-5 w-5" />}{f.latitude ? "Pinned" : "I'm here"}</button>
-                    <button type="button" onClick={() => { carried.photos = photos; setShown(false); nav({ to: "/add" }); }} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-secondary"><Plus className="h-5 w-5" />More</button>
                   </div>)}
                 {error && <p role="alert" className="font-medium text-destructive">{error}</p>}
                 <div className="sticky bottom-0 mt-auto flex gap-3 bg-background pb-1 pt-3">
@@ -169,14 +176,3 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function Row({ label, value, onChange, options, type }: { label: string; value: string; onChange: (v: string) => void; options?: readonly string[]; type?: string }) {
-  const look = "w-full min-w-0 bg-transparent py-3 text-lg font-semibold outline-none";
-  return (
-    <label className="grid grid-cols-[6rem_1fr] items-center border-b border-border last:border-0 focus-within:border-foreground">
-      <span className="text-muted-foreground">{label}</span>
-      {options ? <select className={look} value={value} onChange={(e) => onChange(e.target.value)}><option value="">Not set</option>{options.map((o) => <option key={o}>{o}</option>)}</select>
-        : label === "Needs" || label === "Projects" || label === "Address" ? <textarea className={`${look} resize-none field-sizing-content`} rows={Math.min(5, Math.ceil(value.length / 20) || 1)} value={value} onChange={(e) => onChange(e.target.value)} />
-        : <input className={look} type={type} value={value} onChange={(e) => onChange(e.target.value)} />}
-    </label>
-  );
-}

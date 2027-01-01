@@ -17,3 +17,9 @@ export const statusClass = (s: string) =>
   s === "Lost" ? "bg-muted text-muted-foreground" :
   s === "New" ? "bg-accent text-accent-foreground" :
   "bg-secondary text-secondary-foreground";
+
+// Who they are. Kept short on purpose: these are for finding and sorting people; everything else goes in the notes.
+export const ROLES = ["Owner or partner","Director","Principal architect","Architect","Interior designer","Project manager","Site engineer","Site supervisor","Purchase","Contractor","Consultant","Accounts","Office staff","Other"] as const;
+export const FIRM_TYPES = ["Architecture firm","Interior design firm","Design and build firm","Contractor","Builder or developer","Consultant","Project management","Supplier or dealer","Direct client","Other"] as const;
+export const PROJECT_KINDS = ["Homes","Villas and farmhouses","Apartments","Offices","Shops and showrooms","Hotels and restaurants","Schools and hospitals","Factories and warehouses","Government"] as const;
+export const DECIDES = ["Yes","Shares the decision","Someone else"] as const;

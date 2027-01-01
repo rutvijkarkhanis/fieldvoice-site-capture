@@ -35,7 +35,7 @@ const PRIORITY_RANK: Record<string, number> = { Hot: 0, Warm: 1, Cold: 2 };
 
 // Slim column list — never SELECT *
 const LIST_COLS =
-  "id,site_name,contact_name,contact_phone,site_address,stage,status,priority,latitude,longitude,assigned_to,owner_id,estimated_budget,exact_requirement,created_at,updated_at";
+  "id,site_name,contact_name,contact_phone,site_address,stage,status,priority,latitude,longitude,assigned_to,owner_id,estimated_budget,exact_requirement,person_role,company_name,firm_type,project_kinds,city,live_projects,decides,created_at,updated_at";
 
 function LeadsList() {
   const qc = useQueryClient();

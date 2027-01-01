@@ -59,15 +59,17 @@ export async function addPhotos(leadId: string, userId: string, files: File[]): 
   return failed;
 }
 
-export type LeadForm = Record<"site_name" | "contact_name" | "contact_phone" | "alternate_phone" | "company_name" | "architect_name" | "contractor_name" | "boq_status" | "site_address" | "landmark" | "latitude" | "longitude" | "project_type" | "project_size_sqft" | "num_floors" | "estimated_budget" | "expected_completion" | "stage" | "status" | "priority" | "notes" | "exact_requirement" | "followup_date" | "followup_time" | "city" | "projects_handled", string>;
+export type LeadForm = Record<"site_name" | "contact_name" | "contact_phone" | "alternate_phone" | "company_name" | "architect_name" | "contractor_name" | "boq_status" | "site_address" | "landmark" | "latitude" | "longitude" | "project_type" | "project_size_sqft" | "num_floors" | "estimated_budget" | "expected_completion" | "stage" | "status" | "priority" | "notes" | "exact_requirement" | "followup_date" | "followup_time" | "city" | "projects_handled" | "person_role" | "firm_type" | "project_kinds" | "live_projects" | "decides", string>;
 export const emptyLead: LeadForm = {
   site_name: "", contact_name: "", contact_phone: "", alternate_phone: "", company_name: "", architect_name: "", contractor_name: "", boq_status: "Not Offered", site_address: "", landmark: "", latitude: "", longitude: "",
-  project_type: "", project_size_sqft: "", num_floors: "", estimated_budget: "", expected_completion: "", stage: "", status: "New", priority: "Warm", notes: "", exact_requirement: "", followup_date: "", followup_time: "", city: "", projects_handled: "",
+  project_type: "", project_size_sqft: "", num_floors: "", estimated_budget: "", expected_completion: "", stage: "", status: "New", priority: "Warm", notes: "", exact_requirement: "", followup_date: "", followup_time: "", city: "", projects_handled: "", person_role: "", firm_type: "", project_kinds: "", live_projects: "", decides: "",
 };
+/** Who they are, as the database keeps it. */
+export const whoPatch = (f: LeadForm) => { const k = f.project_kinds.split(",").map((x) => x.trim()).filter(Boolean), n = Math.round(Number(f.live_projects)); return { person_role: f.person_role || null, firm_type: f.firm_type || null, project_kinds: k.length ? k : null, city: f.city.trim() || null, live_projects: f.live_projects && Number.isFinite(n) ? n : null, decides: f.decides || null }; };
 /** Spoken values, then anything corrected by hand on top. */
 export function toForm(spoken: object, typed: Partial<LeadForm>, source: Source): LeadForm {
   const said: Record<string, string> = {};
-  for (const [k, v] of Object.entries(spoken)) if (k in emptyLead) said[k] = String(v);
+  for (const [k, v] of Object.entries(spoken)) if (k in emptyLead) said[k] = Array.isArray(v) ? v.join(", ") : String(v);
   if (source === "Architect Visit" && !said.architect_name && said.contact_name) said.architect_name = said.contact_name;
   if (source === "Meta Ads" && !said.contact_name && said.architect_name) said.contact_name = said.architect_name;
   return { ...emptyLead, ...said, ...typed };
@@ -79,8 +81,9 @@ export async function saveLead(f: LeadForm, source: Source, products: string[], 
   const payload: any = {
     owner_id: userId, site_name: txt(f.site_name) ?? txt(f.company_name) ?? txt(f.contact_name) ?? txt(f.architect_name) ?? "Untitled", contact_name: txt(f.contact_name) ?? (source === "Architect Visit" ? txt(f.architect_name) : null),
     contact_phone: txt(f.contact_phone), alternate_phone: txt(f.alternate_phone), company_name: txt(f.company_name), architect_name: txt(f.architect_name), contractor_name: txt(f.contractor_name), lead_type: source, boq_status: f.boq_status || null,
-    site_address: txt(f.site_address) ?? txt(f.city), landmark: txt(f.landmark), latitude: num(f.latitude), longitude: num(f.longitude), project_type: f.project_type || null, project_size_sqft: num(f.project_size_sqft), num_floors: num(f.num_floors),
+    site_address: txt(f.site_address), landmark: txt(f.landmark), latitude: num(f.latitude), longitude: num(f.longitude), project_type: f.project_type || null, project_size_sqft: num(f.project_size_sqft), num_floors: num(f.num_floors),
     estimated_budget: num(f.estimated_budget), expected_completion: f.expected_completion || null, stage: f.stage || null, status: f.status, priority: f.priority, exact_requirement: txt(f.exact_requirement),
+    ...whoPatch(f),
     notes: [f.notes.trim(), f.projects_handled ? `Projects: ${f.projects_handled}` : ""].filter(Boolean).join("\n") || null,
   };
   const { data: lead, error } = await supabase.from("leads").insert(payload).select("id").single();

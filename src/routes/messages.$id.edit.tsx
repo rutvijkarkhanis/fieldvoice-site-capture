@@ -38,9 +38,9 @@ function Editor({ m }: { m?: Saved }) {
     <div className="space-y-6">
       <label className="block"><span className="mb-1.5 block text-muted-foreground">Name, only for you</span><input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Showroom photos" className={`${box} h-14`} /></label>
       <div><label><span className="mb-1.5 block text-muted-foreground">Message</span><textarea ref={area} aria-label="Message" rows={5} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} className={`${box} field-sizing-content min-h-36 py-3 leading-snug`} /></label>
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" onClick={() => (listening ? stop() : start())} aria-label={listening ? "Stop" : "Speak the message"} className="grid h-12 w-16 place-items-center rounded-full bg-primary text-primary-foreground">{listening ? <Square className="h-5 w-5 fill-current" /> : <Mic className="h-6 w-6" />}</button>
-          <button type="button" onClick={() => insert("{name}")} className="min-h-12 rounded-full bg-secondary px-4 font-medium">Their name</button><button type="button" onClick={() => insert("{site}")} className="min-h-12 rounded-full bg-secondary px-4 font-medium">Their site</button>
+          <button type="button" onClick={() => insert("{name}")} className="min-h-12 rounded-full bg-secondary px-4 font-medium">Their name</button><button type="button" onClick={() => insert("{site}")} className="min-h-12 rounded-full bg-secondary px-4 font-medium">Their site</button>{([["company", "Company"], ["city", "City"], ["work", "What they build"]] as const).map(([t, x]) => <button key={t} type="button" onClick={() => insert(`{${t}}`)} className="min-h-12 rounded-full bg-secondary px-4 font-medium">{x}</button>)}
         </div>
         {error && <p role="alert" className="mt-2">{error}</p>}
       </div>
@@ -54,7 +54,7 @@ function Editor({ m }: { m?: Saved }) {
         <label><span className="mb-1.5 block text-muted-foreground">Quiet for (days)</span><input type="number" inputMode="numeric" min={0} max={365} value={days} onChange={(e) => setDays(e.target.value)} className={`${box} h-14`} /></label>
         <label><span className="mb-1.5 block text-muted-foreground">Who it's for</span><select value={status} onChange={(e) => setStatus(e.target.value)} className={`${box} h-14`}><option value="">Anyone</option>{Object.keys(QUIET_AFTER).map((s) => <option key={s}>{s}</option>)}</select></label>
       </div>
-      <section aria-label="How it reads"><h2 className="text-lg">How it reads</h2><p className="mt-2 whitespace-pre-wrap rounded-2xl rounded-br-md bg-[#dcf5e3] p-4 text-lg leading-snug text-[#10261a]">{fill(body, { status: "", contact_name: "Rahul Sharma", site_name: "Sharma Villa" }) || "…"}</p></section>
+      <section aria-label="How it reads"><h2 className="text-lg">How it reads</h2><p className="mt-2 whitespace-pre-wrap rounded-2xl rounded-br-md bg-[#dcf5e3] p-4 text-lg leading-snug text-[#10261a]">{fill(body, { status: "", contact_name: "Rahul Sharma", site_name: "Sharma Villa", company_name: "Sharma Designs", city: "Pune", project_kinds: ["Homes", "Offices"] }) || "…"}</p></section>
       {m && <button type="button" disabled={!!busy} onClick={() => confirm(`Delete "${m.title}"? Its files go too.`) && done(() => deleteMessage(m), "Deleting…", "Deleted")} className="min-h-12 text-destructive">Delete this message</button>}
       <div className="sticky bottom-0 bg-background pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3"><button type="button" disabled={!!busy || !valid || !user} onClick={() => done(() => saveMessage({ id: m?.id, title, body, after_days: n, status: status || null, media: kept }, fresh, (m?.media ?? []).filter((x) => !kept.includes(x)), user!.id), "Saving…", "Saved")} className="h-16 w-full rounded-full bg-primary text-xl font-semibold text-primary-foreground disabled:bg-secondary disabled:text-muted-foreground">{busy || (title.trim() ? "Save" : "Give it a name")}</button></div>
     </div>

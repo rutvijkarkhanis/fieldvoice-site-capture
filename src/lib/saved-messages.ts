@@ -5,7 +5,7 @@ import { compressImage } from "./image-utils";
 
 export type Media = { path: string; type: string; name: string };
 export type Saved = { id: string; title: string; body: string; after_days: number; status: string | null; media: Media[]; created_at: string };
-type Person = { status: string; site_name?: string | null; contact_name?: string | null; architect_name?: string | null };
+type Person = { status: string; site_name?: string | null; contact_name?: string | null; architect_name?: string | null; company_name?: string | null; city?: string | null; project_kinds?: string[] | null };
 
 // The generated types don't know these tables yet.
 const db = supabase as unknown as { from: (t: "follow_up_messages" | "follow_up_sends") => any };
@@ -23,11 +23,13 @@ const useSent = (lead: string, on: boolean) => useQuery({
   queryFn: async (): Promise<string[]> => { const { data, error } = await db.from("follow_up_sends").select("message_id").eq("lead_id", lead); if (error) throw error; return data.map((x: any) => x.message_id); },
 });
 
-/** Puts the person's name and site in. Where one isn't known, the words around it close up. */
+/** Puts in what is known about the person: {name}, {site}, {company}, {city} and {work}. Where one isn't known, the words around it close up. */
 export function fill(body: string, l: Person): string {
   const name = first(l.contact_name ?? l.architect_name), people = [l.contact_name, l.architect_name].filter(Boolean);
-  const site = l.site_name && !people.includes(l.site_name) && l.site_name !== "Untitled" ? l.site_name : null;
-  return body.replace(name ? /\{name\}/gi : /[ \t]*\{name\}/gi, () => name ?? "").replace(site ? /\{site\}/gi : /[ \t]*(?:\b(?:at|for|of|on|in|from)[ \t]+)?\{site\}/gi, () => site ?? "").trim();
+  const site = l.site_name && !people.includes(l.site_name) && l.site_name !== l.company_name && l.site_name !== "Untitled" ? l.site_name : null;
+  const work = l.project_kinds?.length ? l.project_kinds.join(", ").toLowerCase().replace(/, ([^,]*)$/, " and $1") : null;
+  const put = (t: string, tag: string, v: string | null | undefined) => t.replace(new RegExp(v ? `\\{${tag}\\}` : `[ \\t]*(?:\\b(?:at|for|of|on|in|from|like|with)[ \\t]+)?(?:\\byour[ \\t]+)?\\{${tag}\\}`, "gi"), () => v ?? "");
+  return put(put(put(put(body.replace(name ? /\{name\}/gi : /[ \t]*\{name\}/gi, () => name ?? ""), "site", site), "company", l.company_name), "city", l.city), "work", work).trim();
 }
 
 /** The message for this long a silence that this person hasn't had: one written for their deal stage first, then the longest wait that has passed. */

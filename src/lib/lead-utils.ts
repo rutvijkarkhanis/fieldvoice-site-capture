@@ -14,7 +14,7 @@ export function leadScore(l: any): number {
 
 export function exportLeadsCSV(rows: any[]) {
   const cols = [
-    "site_name","contact_name","contact_phone","company_name","architect_name","contractor_name",
+    "site_name","contact_name","contact_phone","person_role","company_name","firm_type","project_kinds","city","live_projects","decides","architect_name","contractor_name",
     "site_address","landmark","latitude","longitude","project_type","stage","status","priority",
     "estimated_budget","project_size_sqft","num_floors","expected_completion","notes","created_at","updated_at",
   ];

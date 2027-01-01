@@ -15,6 +15,7 @@ import { Route as FieldvoiceRouteImport } from './routes/fieldvoice'
 import { Route as FollowupsRouteImport } from './routes/followups'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as RemindersRouteImport } from './routes/reminders'
 import { Route as TableRouteImport } from './routes/table'
 import { Route as LeadsIndexRouteImport } from './routes/leads.index'
 import { Route as MessagesIndexRouteImport } from './routes/messages.index'
@@ -50,6 +51,11 @@ const LoginRoute = LoginRouteImport.update({
 const MapRoute = MapRouteImport.update({
   id: '/map',
   path: '/map',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RemindersRoute = RemindersRouteImport.update({
+  id: '/reminders',
+  path: '/reminders',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TableRoute = TableRouteImport.update({
@@ -90,6 +96,7 @@ export interface FileRoutesByFullPath {
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/reminders': typeof RemindersRoute
   '/table': typeof TableRoute
   '/leads/': typeof LeadsIndexRoute
   '/messages/': typeof MessagesIndexRoute
@@ -104,6 +111,7 @@ export interface FileRoutesByTo {
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/reminders': typeof RemindersRoute
   '/table': typeof TableRoute
   '/leads': typeof LeadsIndexRoute
   '/messages': typeof MessagesIndexRoute
@@ -119,6 +127,7 @@ export interface FileRoutesById {
   '/followups': typeof FollowupsRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/reminders': typeof RemindersRoute
   '/table': typeof TableRoute
   '/leads/': typeof LeadsIndexRoute
   '/messages/': typeof MessagesIndexRoute
@@ -135,6 +144,7 @@ export interface FileRouteTypes {
     | '/followups'
     | '/login'
     | '/map'
+    | '/reminders'
     | '/table'
     | '/leads/'
     | '/messages/'
@@ -149,6 +159,7 @@ export interface FileRouteTypes {
     | '/followups'
     | '/login'
     | '/map'
+    | '/reminders'
     | '/table'
     | '/leads'
     | '/messages'
@@ -163,6 +174,7 @@ export interface FileRouteTypes {
     | '/followups'
     | '/login'
     | '/map'
+    | '/reminders'
     | '/table'
     | '/leads/'
     | '/messages/'
@@ -178,6 +190,7 @@ export interface RootRouteChildren {
   FollowupsRoute: typeof FollowupsRoute
   LoginRoute: typeof LoginRoute
   MapRoute: typeof MapRoute
+  RemindersRoute: typeof RemindersRoute
   TableRoute: typeof TableRoute
   LeadsIndexRoute: typeof LeadsIndexRoute
   MessagesIndexRoute: typeof MessagesIndexRoute
@@ -228,6 +241,13 @@ declare module '@tanstack/react-router' {
       path: '/map'
       fullPath: '/map'
       preLoaderRoute: typeof MapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reminders': {
+      id: '/reminders'
+      path: '/reminders'
+      fullPath: '/reminders'
+      preLoaderRoute: typeof RemindersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/table': {
@@ -282,6 +302,7 @@ const rootRouteChildren: RootRouteChildren = {
   FollowupsRoute: FollowupsRoute,
   LoginRoute: LoginRoute,
   MapRoute: MapRoute,
+  RemindersRoute: RemindersRoute,
   TableRoute: TableRoute,
   LeadsIndexRoute: LeadsIndexRoute,
   MessagesIndexRoute: MessagesIndexRoute,

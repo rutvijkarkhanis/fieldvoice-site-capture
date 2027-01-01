@@ -31,7 +31,7 @@ export function AppShell({ children, title, wide, bare }: { children: ReactNode;
 
 function Bar() {
   const path = useRouterState({ select: (s) => s.location.pathname }), { open } = useCapture();
-  if (path === "/add" || path.endsWith("/edit")) return null; // these have their own Save
+  if (path.endsWith("/edit")) return null; // these have their own Save
   const tab = (to: "/" | "/leads", label: string, on: boolean) => <Link to={to} aria-current={on ? "page" : undefined} className={cn("grid h-14 flex-1 place-items-center rounded-full text-base font-semibold", on ? "text-foreground" : "text-muted-foreground")}>{label}</Link>;
   return (
     <nav aria-label="Main" className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-5 pb-[max(env(safe-area-inset-bottom),0.9rem)]">

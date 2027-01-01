@@ -3,7 +3,7 @@
  * Grown from the contact dictation in Alex V-Cards. Rules: never invent a value; anything not recognised stays in the transcript,
  * which is always saved on the lead's timeline; the person sees and can change every field before saving.
  */
-import { PRODUCTS, PROJECT_TYPES, STAGES, STATUSES, BOQ_STATUSES, PRIORITIES } from "./constants";
+import { DECIDES, FIRM_TYPES, PRODUCTS, PROJECT_KINDS, PROJECT_TYPES, ROLES, STAGES, STATUSES, BOQ_STATUSES, PRIORITIES } from "./constants";
 
 export type Source = "Field Visit" | "Architect Visit" | "Meta Ads";
 export type Spoken = {
@@ -14,6 +14,7 @@ export type Spoken = {
   project_type?: (typeof PROJECT_TYPES)[number]; project_size_sqft?: number; num_floors?: number; estimated_budget?: number;
   stage?: (typeof STAGES)[number]; status?: (typeof STATUSES)[number]; priority?: (typeof PRIORITIES)[number];
   boq_status?: (typeof BOQ_STATUSES)[number]; followup_date?: string; followup_time?: string; projects_handled?: string; exact_requirement?: string; notes?: string;
+  person_role?: (typeof ROLES)[number]; firm_type?: (typeof FIRM_TYPES)[number]; project_kinds?: string[]; live_projects?: number; decides?: (typeof DECIDES)[number];
   products: string[];
 };
 
@@ -75,7 +76,7 @@ const FIRM = "(?:designs?|designers|studios?|architects|associates|builders|deve
 const PLAIN = "(?:i|we|he|she|they|it|this|that|there|the|a|an|my|our|his|her|their|one|two|three|four|five|many|some|few|both|other|another|new|old|big|all|no|and|or|but|so|with|from|for|of|to|at|in|on|by|is|was|are|were|has|have|had|need|needs|want|wants|do|does|doing|did|met|visited|spoke|spoken|called|call|talked|followed|went|just|today|yesterday|tomorrow|interior|exterior|residential|commercial|site|under|ongoing|current|multiple|several|hello|hi|ok|okay|yes|also|then|who|which|where|when|please|add|note|name|company|firm|architect|contractor|builder|working|looking|make|making|good|home|kitchen|final|structural|landscape)";
 const CAP = `(?:(?!(?:He|She|They|It|This|That|There|Who|What|Which|I|We|You|The|A|An|And|But|So|Then|Today|Yesterday|Tomorrow|Our|My|His|Her|Their|One|Site|Client|Owner|Architect|Contractor|Builder|Manager|Contact|POC|WhatsApp|Whatsapp|BOQ|TMT|ACP|WPC|RCC|PPE|Instagram|Facebook|Meta|Sector|Phase|Plot|Block|DLF|India|Diwali|Holi|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|Met|Visited|Spoke|Called|Went|Call|Meet|Sent|Need|Needs|Visit|Project|Projects|Budget|Delhi|Noida|Gurgaon|Gurugram|Bangalore|Bengaluru|Mumbai|Pune|Jaipur|Hyderabad|Chennai|Kolkata)\\b|${FIRM}\\b)[A-Z][A-Za-z'.]*)`.replace(FIRM, FIRM.replace(/(?<=[(|])([a-z])/g, (c) => `[${c}${c.toUpperCase()}]`));
 const PERSON = `(${CAP}(?: ${CAP}){0,2})(?![A-Za-z]| (?:${FIRM.replace(/(?<=[(|])([a-z])/g, (c) => `[${c}${c.toUpperCase()}]`)})\\b)`;
-const ROLE = "(?:the |a |an |our |my |their |main |site |purchase |project |interior )*(poc|p\\.? ?o\\.? ?c|point of contact|contact(?: person)?|owner|client|manager|supervisor|engineer|in ?charge|architect|designer|contractor|builder)".replace(/poc\|p/, "[Pp][Oo][Cc]|[Pp]").replace("? ?o", "? ?[Oo]").replace("? ?c|", "? ?[Cc]|");
+const ROLE = "(?:the |a |an |our |my |their |main |site |purchase |project |interior |structural |mep |civil |senior |junior |managing |principal )*(poc|p\\.? ?o\\.? ?c|point of contact|contact(?: person)?|owner|client|manager|supervisor|engineer|in ?charge|(?:co-?)?founder|co-?owner|partner|proprietor|director|consultant|accountant|architect|designer|contractor|builder)".replace(/poc\|p/, "[Pp][Oo][Cc]|[Pp]").replace("? ?o", "? ?[Oo]").replace("? ?c|", "? ?[Cc]|");
 const ERRAND = "(?:call|give (?:him|her|them|[a-z]+) a (?:call|ring)|ring|meet|visit|speak|talk|follow[- ]?up|get back|connect|go|send|share)";
 const STAGE_WORDS: [string, (typeof STAGES)[number]][] = [
   ["excavation|digging", "Excavation"], ["foundation|plinth", "Foundation"], ["rcc(?: structure)?|structure|slab|casting", "RCC Structure"], ["brick ?work|block ?work", "Brickwork"],
@@ -91,6 +92,25 @@ const PRODUCT_WORDS: [RegExp, (typeof PRODUCTS)[number]][] = [
   [/\b(plywood|ply)\b/i, "Plywood"], [/\blaminates?\b/i, "Laminates"], [/\b(acp|a c p)\b/i, "ACP"], [/\b(wpc|w p c)\b/i, "WPC"], [/\b(hardware|hinges|handles)\b/i, "Hardware"], [/\bpaints?\b/i, "Paints"], [/\b(ppe|safety (?:shoes|helmets?|gear))\b/i, "Safety PPE"],
 ];
 const CITIES = ["Greater Noida", "New Delhi", "Delhi", "Gurugram", "Gurgaon", "Noida", "Ghaziabad", "Faridabad", "Sonipat", "Panipat", "Chandigarh", "Jaipur", "Lucknow", "Mumbai", "Navi Mumbai", "Pune", "Bengaluru", "Bangalore", "Hyderabad", "Chennai", "Kolkata", "Ahmedabad", "Surat", "Indore"];
+
+const FIRM_WORDS: [string, (typeof FIRM_TYPES)[number]][] = [
+  ["design(?: and | & |[- ])build|turn ?key", "Design and build firm"], ["architect(?:ure|ural|s|'s)?", "Architecture firm"], ["interiors?(?: design(?:ing|ers?)?)?", "Interior design firm"],
+  ["(?:civil |general )?contract(?:ors?|ing)|construction", "Contractor"], ["build(?:ers?|ing)?|developers?|development|real estate", "Builder or developer"], ["pmc|project management", "Project management"],
+  ["(?:structural |mep |facade |landscape )?consult(?:ants?|ancy|ing)", "Consultant"], ["suppl(?:y|iers?)|dealers?|dealership|traders?|trading|distributors?", "Supplier or dealer"],
+];
+const ANY_FIRM = FIRM_WORDS.map(([w]) => w).join("|");
+const ROLE_WORDS: [string, (typeof ROLES)[number]][] = [
+  ["co-?owner|owner|founder|co-?founder|partner|proprietor", "Owner or partner"], ["managing director|director|md|ceo", "Director"], ["principal architect|principal", "Principal architect"], ["(?:senior |junior |project )?architect", "Architect"], ["(?:senior |junior )?(?:interior )?designer", "Interior designer"],
+  ["project (?:manager|head|lead|engineer)|pm", "Project manager"], ["site engineer|civil engineer|engineer", "Site engineer"], ["(?:site )?supervisor|foreman|site in ?charge", "Site supervisor"], ["(?:purchase|procurement)(?: (?:manager|head|officer|team|person|guy|in ?charge))?", "Purchase"],
+  ["contractor|thekedar", "Contractor"], ["(?:structural |mep )?consultant", "Consultant"], ["accountant|accounts(?: (?:manager|person|head))?", "Accounts"], ["receptionist|office (?:manager|admin|assistant|boy)|assistant", "Office staff"],
+];
+const ANY_ROLE = ROLE_WORDS.map(([w]) => w).join("|");
+const KIND_WORDS: [RegExp, (typeof PROJECT_KINDS)[number]][] = [
+  [/\b(homes?|houses?|residen(?:tial|ces?)|kothis?|builder floors?)\b/i, "Homes"], [/\b(villas?|farm ?houses?|bungalows?)\b/i, "Villas and farmhouses"], [/\b(apartments?|flats?|group housing|high[- ]?rises?|societ(?:y|ies))\b/i, "Apartments"], [/\b(offices?|commercial|corporate)\b/i, "Offices"],
+  [/\b(shops?|retail|showrooms?|stores?|malls?)\b/i, "Shops and showrooms"], [/\b(hotels?|restaurants?|cafes?|hospitality|resorts?)\b/i, "Hotels and restaurants"], [/\b(schools?|hospitals?|colleges?|institution(?:s|al)?|clinics?)\b/i, "Schools and hospitals"],
+  [/\b(industrial|factor(?:y|ies)|warehouses?)\b/i, "Factories and warehouses"], [/\b(government|govt|tenders?|cpwd|pwd)\b/i, "Government"],
+];
+const pickWord = <T,>(list: [string, T][], said: string) => list.find(([w]) => new RegExp(`^(?:${w})$`, "i").test(said))?.[1];
 
 type Key = Exclude<keyof Spoken, "products"> | "skip";
 type Hit = { start: number; end: number; apply?: (o: Spoken) => void; key?: Key };
@@ -124,6 +144,10 @@ const PATTERNS: [RegExp, (m: RegExpExecArray, o: Spoken, now: Date, t: string) =
   [/\b(?:g|ground)\s*(?:\+|plus)\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (m, o) => { o.num_floors = 1 + num(m[1]); }],
   [new RegExp(`\\b(?:(?:current |construction )?stage(?: (?:is|of|at))*|(?:they(?: a|')re |it(?: i|')s |site is |currently |now |right now )+(?:at|in|on|doing)(?: the)?) (${ANY_STAGE})(?: (?:stage|work))?\\b`, "gi"), setStage],
   [new RegExp(`\\b(?:(?:they(?: a|')re |it(?: i|')s |site is |currently )*(?:at|in|on|doing) )?(?:the )?(${ANY_STAGE}) (?:stage|(?:work )?(?:is |has )?(?:going on|in progress|started|ongoing|underway|running))\\b`, "gi"), setStage],
+  [new RegExp(`\\b(?:(?:it|they|this|that|which)(?: (?:is|are)|'s|'re) )?(?:basically |mainly |mostly |actually )?(?:an? |the )?(${ANY_FIRM}) (?:firm|company|studio|practice|agency|business)\\b(?! (?:name|is called|called))`, "gi"), setFirm],
+  [new RegExp(`\\b(?:they(?: are|'re)|(?:the )?(?:firm|company) is|it is|it's) (?:basically |mainly |mostly |also |actually )?(?:an? |into )?(${ANY_FIRM})\\b(?! (?:stage|work|is)\\b)`, "gi"), setFirm],
+  [new RegExp(`\\bthey (?:basically |mainly |mostly |also |only )?do (${ANY_FIRM})\\b(?! (?:stage|is)\\b)`, "gi"), setFirm],
+  [/\b(?:direct client|(?:building|making|constructing) (?:his|her|their) own (?:house|home|villa))\b/gi, (_m, o) => { o.firm_type ??= "Direct client"; }],
   [/\b(?:(?:it(?: i|')s|he(?: i|')s|she(?: i|')s|this is) )?(?:an? )?(?:very )?(hot|warm|cold) (?:lead|client|prospect|customer|priority)\b|\bpriority (?:is )?(hot|warm|cold|high|medium|low)\b|\b(high priority|very urgent|urgent)\b/gi, (m, o) => {
     const w = (m[1] ?? m[2] ?? "high").toLowerCase(); o.priority = w === "hot" || w === "high" ? "Hot" : w === "cold" || w === "low" ? "Cold" : "Warm";
   }],
@@ -135,6 +159,22 @@ const PATTERNS: [RegExp, (m: RegExpExecArray, o: Spoken, now: Date, t: string) =
   [/\b(?:order (?:is )?(?:confirmed|received|placed)|deal (?:is )?(?:closed|done|won)|(?:lead|client) (?:is )?converted|(?:has |have )?placed (?:the |an )?order)\b/gi, (m, o, _n, t) => { if (!negated(t, m.index)) o.status = "Converted"; }],
   [/\b(?:not interested(?: anymore)?|(?:lead|deal) (?:is )?lost|lost the (?:lead|deal)|(?:bought|purchased|buying) from (?:someone|somewhere|somebody) else)\b/gi, (_m, o) => { o.status = "Lost"; }],
 ];
+function setFirm(m: RegExpExecArray, o: Spoken) { o.firm_type ??= pickWord(FIRM_WORDS, m[1]); }
+/** Role, what the firm takes on, how busy it is and who decides. Read without taking words away from the other fields. */
+function setWho(t: string, o: Spoken) {
+  const first = (o.contact_name ?? o.architect_name ?? o.contractor_name)?.split(" ").filter((w) => !/^(?:mr|mrs|ms|dr|sir)\.?$/i.test(w))[0]?.replace(/[^\w]/g, "") || "\\0", the = "(?: (?:the|a|an|our|their|main|also|one of the))*";
+  const r = t.match(new RegExp(`\\b(?:${first}(?: [A-Za-z]+)?(?: (?:is|was)|'s|,)?|(?:he|she|who|his role|her role|designation)(?: (?:is|was)|'s))${the} (${ANY_ROLE})s?\\b(?! (?:name|is|was|firm|company)\\b)`, "i"))
+    ?? (o.contact_name ? t.match(new RegExp(`\\b(?:met|to|with|called|from)(?: (?:the|their|an?|our|his|her))? (${ANY_ROLE}),? (?:mr\\.? |ms\\.? |mrs\\.? )?${first}\\b`, "i")) : null);
+  if (r) o.person_role = pickWord(ROLE_WORDS, r[1]);
+  const end = "(?=[.;?!]|$|\\b(?:and (?:he|she|they|i|we)|needs?|wants?|call|follow|phone|number|budget|his|her|their|currently|right now|they have|have|meet|she|he|i)\\b)";
+  const k = t.match(new RegExp(`\\b(?:they|he|she|firm|company|who|mostly|mainly|usually)(?: (?:mostly|mainly|usually|only|generally|also|normally|basically))* (?:do|does|handles?|takes?(?: on| up)?|builds?|works? on|designs?|speciali[sz]es? in|are into|is into|(?:projects|work) (?:are|is))(?: (?:mostly|mainly|only))? (.{3,110}?)${end}`, "i")) ?? t.match(new RegExp(`\\b(?:kinds?|types?) of (?:projects|work)(?: they (?:do|take|handle))?(?: (?:is|are))? (.{3,110}?)${end}`, "i"));
+  const list = k ? KIND_WORDS.filter(([re]) => re.test(k[1])).map(([, v]) => v) : []; if (list.length) o.project_kinds = list;
+  const n = t.match(new RegExp(`\\b(${NUM}) (?:projects|sites) (?:are |is )?(?:running|going on|ongoing|live|active|in progress|right now|currently|at the moment)\\b`, "i")) ?? t.match(new RegExp(`\\b(${NUM})(?: \\w+)? (?:live|running|ongoing|current|active) (?:projects|sites)\\b`, "i")) ?? t.match(new RegExp(`\\b(${NUM}) (?:live|running|ongoing|current|active) (?:projects|sites)\\b`, "i")) ?? t.match(new RegExp(`\\b(?:they|he|she|firm|company)(?: currently| also)? (?:have|has|are doing|are handling|is handling|is doing|handle)(?: got)?(?: around| about)? (${NUM}) (?:projects|sites)\\b`, "i"));
+  if (n) { const x = num(n[1]); if (x > 0 && x < 1000) o.live_projects = x; }
+  if (/\b(?:decision ?maker|final (?:say|call) (?:is )?(?:his|hers|with (?:him|her)))\b|\b(?:he|she)(?: is the one who| also| only|'ll| will)? (?:decides?|takes?|makes?|finali[sz]es?)(?: (?:the|all|every|final|purchase|buying))*(?: (?:decisions?|purchases?|materials?|vendors?|brands?))\b/i.test(t) && !/\b(?:not|isn't) (?:the )?(?:a )?decision ?maker\b/i.test(t)) o.decides = "Yes";
+  else if (/\b(?:not|isn't) (?:the )?(?:a )?decision ?maker\b|\b(?:owner|boss|sir|client|director|partner|architect|head office) (?:will )?(?:decides?|takes? the decision|makes? the decision)\b|\bneeds? (?:the )?(?:owner|boss|client|director)(?:'s)? approval\b/i.test(t)) o.decides = "Someone else";
+  if (!o.firm_type && o.company_name) o.firm_type = /\barchitects\b/i.test(o.company_name) ? "Architecture firm" : /\binteriors\b/i.test(o.company_name) ? "Interior design firm" : /\b(?:builders|developers|realty|estates)\b/i.test(o.company_name) ? "Builder or developer" : /\bconsultants\b/i.test(o.company_name) ? "Consultant" : undefined;
+}
 function setNext(m: RegExpExecArray, o: Spoken, now: Date) { const d = spokenDate(m[1], now); if (d) { o.followup_date = d; const at = spokenTime(m[0].replace(m[1], " ")); if (at) o.followup_time = at; else delete o.followup_time; } }
 /** Several projects in one breath: kept together in words, because a lead has room for only one size and one address. */
 function setProjects(t: string, o: Spoken) {
@@ -145,7 +185,7 @@ function setProjects(t: string, o: Spoken) {
   const area = sizes.map((x) => `${x.toLocaleString("en-IN")} sq ft`), city = one && CITIES.find((c) => c.toLowerCase() === one[2].toLowerCase());
   o.projects_handled = [n !== area.length && `${n} projects`, area.length && area.join(" and "), city && `one ${one![1] ? "probably " : ""}in ${city}`].filter(Boolean).join(", ");
   if (sizes.length > 1) delete o.project_size_sqft;
-  if (city) { delete o.city; if (o.site_address === city) delete o.site_address; }
+  if (city) delete o.city;
 }
 function setStage(m: RegExpExecArray, o: Spoken) { const hit = STAGE_WORDS.find(([w]) => new RegExp(`^(?:${w})$`, "i").test(m[1])); if (hit) o.stage = hit[1]; }
 
@@ -206,8 +246,9 @@ export function parseVoice(text: string, now = new Date()): Spoken {
     if (key === "site_address" && !out.site_address) out.site_address = titled(val.split(/[.;]/)[0]);
   });
   if (!out.city) out.city = CITIES.find((c) => new RegExp(`\\b${c}\\b`, "i").test(t));
-  if (out.city && !out.site_address) out.site_address = out.city;
   setProjects(t, out);
+  setWho(t, out);
+  if (out.live_projects && out.projects_handled === `${out.live_projects} projects`) delete out.projects_handled;
 
   const withoutStage = t.replace(new RegExp(`\\b(?:${ANY_STAGE}) (?:stage|work|is going on|going on|in progress)\\b|\\bstage (?:is )?(?:at )?(?:${ANY_STAGE})\\b`, "gi"), " ");
   for (const [re, p] of PRODUCT_WORDS) if (re.test(withoutStage)) out.products.push(p);

@@ -18,3 +18,8 @@ it("says what is attached and refuses what WhatsApp can't take", () => {
   const f = (type: string) => ({ path: "", name: "", type }); expect(what([f("image/png"), f("image/png"), f("video/mp4"), f("application/pdf")])).toBe("2 photos, 1 video, 1 PDF");
   expect(refuse(new File(["x"], "a.exe", { type: "application/x-msdownload" }))).toMatch(/use a photo/); expect(refuse(new File(["x"], "a.mp4", { type: "video/mp4" }))).toBeNull();
 });
+it("a message uses what is known about them, and closes up where nothing is", () => {
+  const body = "Hi {name}, we supply materials for your {work} in {city}. Could we help {company} this month?";
+  expect(fill(body, { status: "New", contact_name: "Anita Rao", company_name: "Tara Designs", city: "Pune", project_kinds: ["Homes", "Villas and farmhouses", "Offices"] })).toBe("Hi Anita, we supply materials for your homes, villas and farmhouses and offices in Pune. Could we help Tara Designs this month?");
+  expect(fill(body, { status: "New", contact_name: "Anita Rao" })).toBe("Hi Anita, we supply materials. Could we help this month?");
+});
