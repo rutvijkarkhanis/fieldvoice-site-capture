@@ -11,21 +11,22 @@ import { PRODUCTS } from "@/lib/constants";
 import { ideasForNew, ideasForUpdate } from "@/lib/prompts";
 import { readCardPhoto, warmReader } from "@/lib/card-reader";
 import { readCard, type Card, type Line } from "@/lib/card-parse";
+import { applyCard, compareCard, someoneElse, whose, type CardKey } from "@/lib/card-compare";
 import { loadDraft, metToday, openedContact, saveDraft, setMetToday, setOpened } from "@/lib/draft";
 import { addCard, saveLead, saveUpdate, toForm, type LeadForm } from "@/lib/lead-actions";
 import { useSpeech } from "@/lib/use-speech";
 import { parseVoice, type Source } from "@/lib/voice-parse";
 import { cn } from "@/lib/utils";
-import { CORE, DetailRow, FOLDS, Folds, shownValue, type Key } from "./Details";
+import { CORE, DetailRow, FOLDS, Folds, shownValue, SPEC, type Key } from "./Details";
 import { SiteDrawing } from "./Drawing";
 import { clock } from "./Overview";
 
 type Target = { id: string; name: string };
-const Ctx = createContext<{ open: (t?: Target) => void; here: (t: Target | null) => void; scan: () => void }>({ open: () => {}, here: () => {}, scan: () => {} });
+const Ctx = createContext<{ open: (t?: Target) => void; here: (t: Target | null) => void; scan: (about?: Target) => void }>({ open: () => {}, here: () => {}, scan: () => {} });
 /** `open()` starts listening in the same tap. On a person's page (`here`) the words are about that person. */
 let kept: File[] = []; // the photos of an unsaved card, so closing the sheet or changing the page doesn't lose them
 export const useCapture = () => useContext(Ctx);
-export function ScanCard() { const { scan } = useCapture(); return <button type="button" onClick={scan} className="flex min-h-11 items-center gap-2 rounded-full bg-secondary px-4 font-medium"><Contact className="h-5 w-5" />Scan card</button>; }
+export function ScanCard() { const { scan } = useCapture(); return <button type="button" onClick={() => scan()} className="flex min-h-11 items-center gap-2 rounded-full bg-secondary px-4 font-medium"><Contact className="h-5 w-5" />Scan card</button>; }
 
 const ORDER: Key[] = ["site_name", ...CORE, ...FOLDS.flatMap((x) => x.keys).filter((k) => k !== "site_name" && k !== "notes"), "followup_date", "followup_time"];
 
@@ -38,7 +39,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const [off, setOff] = useState<Set<string>>(new Set()), [busy, setBusy] = useState(false), [locating, setLocating] = useState(false);
   // a card: its photos, what was read on them, and how far the reading is
   const [cards, setCards] = useState<File[]>([]), [card, setCard] = useState<Card | null>(null), [reading, setReading] = useState<number | null>(null), [trouble, setTrouble] = useState(""), lines = useRef<Line[]>([]), turn = useRef(0), camera = useRef<HTMLInputElement>(null), album = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (cards.length) kept = cards; }, [cards]); const face = useMemo(() => (cards[0] ? URL.createObjectURL(cards[0]) : ""), [cards]); useEffect(() => () => { if (face) URL.revokeObjectURL(face); }, [face]);
+   const face = useMemo(() => (cards[0] ? URL.createObjectURL(cards[0]) : ""), [cards]); useEffect(() => () => { if (face) URL.revokeObjectURL(face); }, [face]);
   const place = useRef<Target | null>(null), box = useRef<HTMLTextAreaElement>(null), dialog = useRef<HTMLDivElement>(null);
   const { listening, error, start, stop } = useSpeech(text, setText);
   const here = useCallback((t: Target | null) => { place.current = t; }, []);
@@ -49,14 +50,14 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     start(d?.text ?? ""); // in the same tap: iPhones refuse the microphone otherwise
   }, [start, user?.id]);
   const close = useCallback(() => { stop(); turn.current++; setReading(null); setShown(false); }, [stop]);
-  const scan = useCallback(() => { warmReader(); camera.current?.click(); }, []); // the camera opens from the tap itself
-  const more = useRef(false);
+  const scan = useCallback((about?: Target) => { owner.current = about ?? null; warmReader(); (about ? album : camera).current?.click(); }, []); // from the tap itself. For somebody already here the phone offers both the camera and its photos
+  const more = useRef(false), owner = useRef<Target | null>(null), [faint, setFaint] = useState(false), [fix, setFix] = useState<Record<string, string>>({}), [use, setUse] = useState<Record<string, boolean>>({}); // corrections from the card of someone already here
   const readCards = async (files: File[]) => {
     if (!files.length) return; stop(); toast.dismiss(); const mine = ++turn.current, adding = more.current; more.current = false; setTrouble(""); setReading(0);
-    if (!adding) { setTarget(null); setText(""); setTyped({ met_at: metToday() }); setPicks({}); setPhotos([]); setMet("Business card"); setOff(new Set()); setTyping(false); setCard(null); lines.current = []; }
+    if (!adding) { const about = owner.current; owner.current = null; setTarget(about); setFix({}); setUse({}); setText(""); setTyped({ met_at: about ? "" : metToday() }); setPicks({}); setPhotos([]); setMet("Business card"); setOff(new Set()); setTyping(false); setCard(null); lines.current = []; }
     const from = adding ? cards.length : 0; setCards(adding ? [...cards, ...files] : files); setShown(true); let bad = 0;
     for (const [i, f] of files.entries()) try { const got = await readCardPhoto(f, (p) => turn.current === mine && setReading((i + p) / files.length)); if (turn.current !== mine) return; lines.current.push(...got.map((l) => ({ ...l, side: from + i }))); } catch (e) { console.error("card", e); bad++; }
-    if (turn.current !== mine) return; const c = readCard(lines.current), faint = lines.current.some((l) => l.sure < 0.88 && /@|\d{5}/.test(l.text)); setCard(c); setReading(null);
+    if (turn.current !== mine) return; const c = readCard(lines.current), faint = lines.current.some((l) => l.sure < 0.88 && /@|\d{5}/.test(l.text)); setCard(c); setFaint(faint); setReading(null);
     if (bad || !(c.contact_name || c.company_name || c.contact_phone)) setTrouble(bad ? "The card couldn't be read just now. Its photo is kept; fill in what you can, or scan it again." : "Not much could be read. Lay the card flat in good light and fill the frame, or type what's missing.");
     else if (faint) setTrouble("Part of this card was hard to read. Check the number and email against the card.");
   };
@@ -78,8 +79,9 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   // somebody we already know?
   const safe = (s: string) => s.replace(/[%,()"\\]/g, " ").trim(), digits = f.contact_phone.replace(/\D/g, "").slice(-10), person = safe(f.contact_name || f.architect_name), at = safe(f.site_name);
   const { data: known = [] } = useQuery({
-    queryKey: ["known-lead", digits, person, at], enabled: shown && !listening && !about && (digits.length === 10 || person.length >= 3 || at.length >= 4),
+    queryKey: ["known-lead", digits, person, at, card ? firm + f.email : ""], enabled: shown && !listening && reading === null && !about && (!!card || digits.length === 10 || person.length >= 3 || at.length >= 4),
     queryFn: async () => {
+      if (card) { const { data, error } = await supabase.from("leads").select("id,site_name,contact_name,contact_phone,architect_name,alternate_phone,company_name,email").order("updated_at", { ascending: false }).limit(1000); if (error) throw error; return whose(data as any[], f); }
       const any: string[] = [];
       if (digits.length === 10) any.push(`contact_phone.ilike.%${digits.slice(0, 5)}%${digits.slice(5)}%`);
       if (person.length >= 3) any.push(`contact_name.ilike.%${person}%`, `architect_name.ilike.%${person}%`);
@@ -90,6 +92,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   });
   const asking = !target && known.length > 0;
   const { data: lead } = useQuery({ queryKey: ["lead-row", about?.id], enabled: shown && !!about, queryFn: async () => { const { data, error } = await supabase.from("leads").select("*").eq("id", about!.id).single(); if (error) throw error; return data as any; } });
+  const met0 = typed.met_at ?? "", beside = useMemo(() => (lead && card ? compareCard(lead, card, met0, faint).map((r) => ({ ...r, value: fix[r.key] ?? r.value, use: use[r.key] ?? r.use })) : []), [lead, card, met0, faint, fix, use]), stranger = !!(lead && card && someoneElse(lead, card));
+  useEffect(() => { if (cards.length && !about) kept = cards; }, [cards, about]);
   const changes = useMemo(() => (lead ? changesFor(lead, text) : []), [lead, text]);
 
   const named = !!(f.site_name.trim() || f.contact_name.trim() || f.architect_name.trim() || f.company_name.trim());
@@ -100,9 +104,9 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     setBusy(true);
     try {
       if (about && card) {
-        const n = await addCard(about.id, user.id, lead, card, f.met_at.trim(), cards); setMetToday(f.met_at.trim());
+        const a = applyCard(lead, beside.filter((r) => r.use), (k: CardKey) => SPEC[k]!.label), n = await addCard(about.id, user.id, a.patch, a.said, cards);
         if (text.trim()) await saveUpdate(about.id, user.id, text, changes.filter((c) => !off.has(c.key)));
-        saveDraft(null); if (n) toast.error("Saved, but not the photo of the card. Please add it here.", { duration: 10000 }); else toast.success(`${about.name}: card added`); nav({ to: "/leads/$id", params: { id: about.id } });
+        saveDraft(null); if (n) toast.error("Saved, but not the photo of the card. Please add it here.", { duration: 10000 }); else toast.success(`${a.patch.contact_name ?? about.name}: card added`); nav({ to: "/leads/$id", params: { id: about.id } });
       } else if (about) {
         await saveUpdate(about.id, user.id, text, changes.filter((c) => !off.has(c.key)));
         if (openedContact(user.id)?.lead === about.id) setOpened(null);
@@ -110,7 +114,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
       } else {
         const { id, missed } = await saveLead(f, source, products, photos, text, user.id, cards);
         saveDraft(null); if (card) setMetToday(f.met_at.trim());
-        if (missed.length) toast.error(`Saved, but not ${missed.join(", ")}. Please add it here.`, { duration: 10000 }); else toast.success("Saved", card ? { duration: 9000, action: { label: "Scan next", onClick: scan } } : undefined);
+        if (missed.length) toast.error(`Saved, but not ${missed.join(", ")}. Please add it here.`, { duration: 10000 }); else toast.success("Saved", card ? { duration: 9000, action: { label: "Scan next", onClick: () => scan() } } : undefined);
         nav({ to: "/leads/$id", params: { id } });
       }
       setShown(false); setText(""); setCard(null); setCards([]); kept = []; qc.invalidateQueries();
@@ -165,7 +169,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
                     {listening && <span aria-hidden className="ring-out absolute inset-0 rounded-full bg-primary" />}<span className="relative">{listening ? <Square className="h-8 w-8 fill-current" /> : <Mic className="h-10 w-10" />}</span>
                   </button>
                   <span className="text-base text-muted-foreground">{listening ? "Listening. Tap when done" : "Tap to speak"}</span></>}
-                  {!about && !text && <div className="flex gap-6 text-base"><button type="button" onClick={() => { stop(); scan(); }} className="min-h-11 underline underline-offset-4">Scan a card instead</button><button type="button" onClick={() => { stop(); warmReader(); album.current?.click(); }} className="min-h-11 text-muted-foreground underline underline-offset-4">From photos</button></div>}
+                  {about && !text && <button type="button" onClick={() => { stop(); scan(about); }} className="min-h-11 text-base underline underline-offset-4">Scan their card instead</button>}
+                  {!about && !text && <div className="flex gap-6 text-base"><button type="button" onClick={() => { stop(); scan(); }} className="min-h-11 underline underline-offset-4">Scan a card instead</button><button type="button" onClick={() => { stop(); owner.current = null; warmReader(); album.current?.click(); }} className="min-h-11 text-muted-foreground underline underline-offset-4">From photos</button></div>}
                 </div>
               </div>
             ) : (
@@ -180,10 +185,13 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
                   </section>
                 ) : about ? (
                   <section className="paper rounded-3xl p-5">
+                    {beside.length > 0 && <><p className="pb-1 text-muted-foreground">{stranger ? `This card says ${card?.contact_name}. If that's a different person, tap Someone else above.` : "From the card. Untick what should stay as it is."}</p><ul aria-label="From the card" className="divide-y divide-border">{beside.map((r) => (
+                      <li key={r.key} className="flex items-center gap-2 py-1"><div className={cn("min-w-0 flex-1 [&_label]:border-0", r.key === "email" || r.key === "notes" || r.key === "site_address" ? "[&_input]:pt-0 [&_input]:text-base [&_label]:grid-cols-1 [&_label]:pt-2 [&_textarea]:pt-0 [&_textarea]:text-base" : "[&_label]:grid-cols-[5.5rem_1fr]", !r.use && "opacity-50")}><DetailRow k={r.key} value={r.value} onChange={(v) => { setFix((x) => ({ ...x, [r.key]: v })); setUse((x) => ({ ...x, [r.key]: true })); }} />{r.now && <p className={cn("-mt-2 break-words pb-2 text-base",r.key !== "email" && r.key !== "site_address" && "pl-[5.5rem]", " text-muted-foreground")}>{r.use ? <>Was <s>{r.now}</s></> : `Stays ${r.now}`}</p>}</div>
+                        <input type="checkbox" aria-label={`Use the card for ${SPEC[r.key]!.label}`} className="h-7 w-7 shrink-0 accent-[oklch(0.62_0.15_60)]" checked={r.use} onChange={() => setUse((x) => ({ ...x, [r.key]: !r.use }))} /></li>))}</ul></>}
                     {changes.length ? <ul aria-label="Changes" className="divide-y divide-border">{changes.map((c) => (
                       <li key={c.key}><label className="flex min-h-14 items-center gap-4 py-2"><span className="min-w-0 flex-1"><span className="block text-sm text-muted-foreground">{c.label}</span><span className="block text-lg font-semibold">{c.value}</span></span>
                         <input type="checkbox" className="h-7 w-7 shrink-0 accent-[oklch(0.62_0.15_60)]" checked={!off.has(c.key)} onChange={() => setOff((o) => { const n = new Set(o); if (!n.delete(c.key)) n.add(c.key); return n; })} /></label></li>))}</ul>
-                      : <p className="text-lg">{card ? "The card is kept with them, and fills in only what is missing." : "This goes on the timeline as a note."}</p>}
+                      : beside.length ? null : <p className="text-lg">{card ? (lead ? "Everything on the card is already here. Its photo is kept with them." : "Comparing…") : "This goes on the timeline as a note."}</p>}
                   </section>
                 ) : (
                   <section aria-label="Details" className="paper rounded-3xl px-5 py-2">
@@ -194,6 +202,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
                 {!about && !asking && <Folds f={f} set={set} skip={top} products={products} setProducts={(p) => setPicks(Object.fromEntries(PRODUCTS.map((x) => [x, p.includes(x)])))} extra={
                   <label className="grid grid-cols-[7rem_1fr] items-center"><span className="text-muted-foreground">Met through</span><select className="w-full bg-transparent py-3 text-lg font-semibold" value={source} onChange={(e) => setMet(e.target.value as Source)}><option value="Field Visit">Site visit</option><option value="Architect Visit">Architect visit</option><option value="Meta Ads">Meta ad</option><option value="Business card">Business card</option></select></label>} />}
                 {(text || !card) && <details className="text-base"><summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">Your words, saved in full</summary><textarea aria-label="What you said" rows={5} value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-2xl border border-input bg-card p-4 text-lg" /></details>}
+                {about && card && cards.length < 2 && <button type="button" onClick={() => { more.current = true; scan(about); }} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-secondary text-[0.875rem] font-medium"><Contact className="h-5 w-5" />Other side</button>}
                 {!about && !asking && (
                   <div className="grid grid-cols-2 gap-2 text-[0.875rem] font-medium">
                     {card && <button type="button" onClick={() => { more.current = true; scan(); }} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-secondary"><Contact className="h-5 w-5" />{cards.length > 1 ? "Both sides read" : "Other side"}</button>}

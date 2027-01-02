@@ -2,7 +2,7 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
-import { ArrowLeft, Camera, MapPin, MessageCircle, Phone } from "lucide-react";
+import { ArrowLeft, Camera, Contact, MapPin, MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { useCapture } from "@/components/app/Capture";
@@ -30,7 +30,7 @@ const PATH = ["New", "Qualified", "Quotation Sent", "Negotiation", "Converted"] 
 const round = "grid h-16 flex-1 place-items-center rounded-full bg-secondary";
 
 function Detail() {
-  const { id } = Route.useParams(), { user } = useAuth(), qc = useQueryClient(), router = useRouter(), { here } = useCapture(), opened = useOpened();
+  const { id } = Route.useParams(), { user } = useAuth(), qc = useQueryClient(), router = useRouter(), { here, scan } = useCapture(), opened = useOpened();
   const [write, setWrite] = useState<string | null>(null), [busy, setBusy] = useState(false), [saved, setSaved] = useState<Saved | undefined>();
   const { data, error, refetch } = useQuery({
     queryKey: ["lead", id],
@@ -88,12 +88,14 @@ function Detail() {
           </dl>
         </section>
 
+        <button type="button" onClick={() => scan({ id, name })} className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-card px-4 text-left"><Contact className="h-5 w-5 shrink-0" /><span><span className="block font-semibold">Scan their card</span><span className="block text-base text-muted-foreground">Adds and corrects details</span></span></button>
+
         {(l.exact_requirement || data.products.length > 0) && <section><h2 className="text-2xl">What they need</h2>{l.exact_requirement && <p className="mt-2 whitespace-pre-wrap text-xl leading-snug">{l.exact_requirement}</p>}{data.products.length > 0 && <p className="mt-2 text-lg text-muted-foreground">{data.products.join(", ")}</p>}</section>}
         {data.photos.length > 0 && <section aria-label="Photos" className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 [scrollbar-width:none]">{data.photos.map((p) => <a key={p.id} href={p.image_url} target="_blank" rel="noreferrer" className="h-52 w-40 shrink-0 snap-start overflow-hidden rounded-2xl bg-card"><img src={p.image_url} alt="Site" loading="lazy" className="h-full w-full object-cover" /></a>)}</section>}
         <section><h2 className="text-2xl">So far</h2>
           {data.acts.length === 0 ? <p className="mt-2 text-lg text-muted-foreground">Nothing yet.</p> : <ol className="mt-1 divide-y divide-border">{data.acts.map((a) => <li key={a.id} className="py-4"><p className="text-muted-foreground">{format(new Date(a.created_at), "d MMM, h:mm a")}, {(a.activity_type === COPIED ? "copied from FieldVoice" : a.activity_type.toLowerCase())}</p>{a.transcript && <p className="mt-1 text-lg leading-snug">{a.transcript}</p>}{a.notes && <p className={cn("mt-1 whitespace-pre-wrap", a.transcript ? "text-muted-foreground" : "text-lg leading-snug")}>{a.notes}</p>}</li>)}</ol>}
         </section>
-        <section><div className="flex items-baseline justify-between"><h2 className="text-2xl">Details</h2><Link to="/leads/$id/edit" params={{ id }} className="flex min-h-11 items-center underline underline-offset-4">Edit</Link></div>
+        <section><div className="flex items-center justify-between"><h2 className="text-2xl">Details</h2><Link to="/leads/$id/edit" params={{ id }} className="flex min-h-11 items-center underline underline-offset-4">Edit</Link></div>
           <dl className="divide-y divide-border">{facts.map(([k, v]) => <div key={k as string} className="grid grid-cols-[7rem_1fr] py-3 text-lg"><dt className="text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap break-words">{v}</dd></div>)}</dl>
           <details className="mt-2"><summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">What was changed, and when</summary><EditHistoryList leadId={id} /></details></section>
       </div>

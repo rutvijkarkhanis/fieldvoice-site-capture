@@ -98,10 +98,8 @@ export async function saveLead(f: LeadForm, source: Source, products: string[], 
   return { id: lead.id, missed };
 }
 
-/** The card of somebody already here: kept with them, and used only for what is still empty. */
-export async function addCard(leadId: string, userId: string, lead: Record<string, unknown>, card: Record<string, string | undefined>, met: string, files: File[]) {
-  const keys = ["contact_name", "contact_phone", "alternate_phone", "company_name", "person_role", "firm_type", "city", "email", "site_address"], same = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-10);
-  const patch: Record<string, string> = Object.fromEntries(keys.filter((k) => card[k] && !lead[k] && !(k === "alternate_phone" && same(lead.contact_phone) === same(card[k]))).map((k) => [k, card[k]!])); if (met && !lead.met_at) patch.met_at = met;
+/** The card of somebody already here, with the corrections that were chosen. */
+export async function addCard(leadId: string, userId: string, patch: Record<string, string>, said: string, files: File[]) {
   if (Object.keys(patch).length) await patchLead(leadId, patch);
-  await log(leadId, userId, "Card scanned", met ? `Met at ${met}` : null); return addPhotos(leadId, userId, files, "card");
+  await log(leadId, userId, "Card scanned", said || null); return addPhotos(leadId, userId, files, "card");
 }
