@@ -1,3 +1,4 @@
+import { useCopied } from "@/lib/fieldvoice";
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -81,4 +82,10 @@ export function Lately({ people }: { people: Lead[] }) {
 export function RemindersOff() {
   const { data } = useQuery({ queryKey: ["reminders-on"], retry: false, queryFn: async () => { const m = await myReminders(); await keepDevice(m).catch(() => false); return m.enabled && (m.devices.length > 0 || m.email); } });
   return data === false ? <Link to="/reminders" className="flex min-h-14 items-center justify-between gap-3 rounded-2xl bg-card px-4"><span>Reminders are off</span><span className="font-semibold text-primary">Turn on</span></Link> : null;
+}
+
+/** Stays until the leads from the old FieldVoice app have been copied here. */
+export function OldLeads({ className = "" }: { className?: string }) {
+  const { data } = useCopied();
+  return data && !data.size ? <Link to="/fieldvoice" className={`flex min-h-14 items-center justify-between gap-3 rounded-2xl bg-card px-4 ${className}`}><span>Old FieldVoice leads</span><span className="shrink-0 font-semibold text-primary">Bring them in</span></Link> : null;
 }

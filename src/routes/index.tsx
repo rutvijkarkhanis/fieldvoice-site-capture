@@ -5,10 +5,10 @@ import { format, parseISO } from "date-fns";
 import { ChevronRight, Clock, MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
-import { useCapture } from "@/components/app/Capture";
+import { ScanCard, useCapture } from "@/components/app/Capture";
 import { DayDrawing } from "@/components/app/Drawing";
 import { Outcome, useOpened } from "@/components/app/Outcome";
-import { ComingUp, Lately, RemindersOff, Standing, Street } from "@/components/app/Overview";
+import { ComingUp, Lately, OldLeads, RemindersOff, Standing, Street } from "@/components/app/Overview";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { setOpened } from "@/lib/draft";
@@ -37,8 +37,8 @@ function Now() {
   return (
     <>
       <header className="sheet-bg relative overflow-hidden pt-[env(safe-area-inset-top)]">
-        <div className="relative z-10 px-5 pt-4"><p className="text-base text-muted-foreground">{format(new Date(), "EEEE, d MMMM")}</p><h1 className={data?.total ? "mt-1 h-[6.2rem] max-w-[11.5ch] text-[1.625rem] leading-[1.06]" : "mt-1 min-h-[2.2em] max-w-[11ch] text-[1.875rem] leading-[1.05]"}>{title}</h1></div>
-        {data && <DayDrawing done={done} total={done + left} className={data.total ? "absolute bottom-1 right-[-3.2rem] h-[7.6rem] w-[14.5rem]" : "mx-auto -mt-4 h-[24rem] w-full"} />}
+        <div className="relative z-10 px-5 pt-4"><div className="flex items-center justify-between"><p className="text-base text-muted-foreground">{format(new Date(), "EEEE, d MMMM")}</p><ScanCard /></div><h1 className={data?.total ? "mt-3 h-[6.2rem] max-w-[11.5ch] text-[1.625rem] leading-[1.06]" : "mt-1 min-h-[2.2em] max-w-[11ch] text-[1.875rem] leading-[1.05]"}>{title}</h1></div>
+        {data && <DayDrawing done={done} total={done + left} className={data.total ? "absolute bottom-1 right-[-3rem] h-[6.9rem] w-[13.2rem]" : "mx-auto -mt-4 h-[24rem] w-full"} />}
       </header>
       <div className={left ? "relative z-10 space-y-9 px-4" : "space-y-9 px-4 pt-4"}>
         {opened && <Outcome key={opened.lead + opened.kind} o={opened} />}
@@ -48,7 +48,7 @@ function Now() {
           <section><h2 className="px-1 pb-1 text-lg">After that</h2>
             <ul className="divide-y divide-border">{rest.map((t) => <li key={t.lead.id}><Link to="/leads/$id" params={{ id: t.lead.id }} className="flex min-h-16 items-center gap-3 px-1 py-2"><span className="min-w-0 flex-1"><span className="block truncate text-lg font-semibold">{callName(t.lead)}</span><span className="block truncate text-muted-foreground">{t.why}</span></span><ChevronRight className="h-5 w-5 text-muted-foreground" /></Link></li>)}</ul></section>)}
         {!!data?.waiting && <p className="px-1 text-muted-foreground">{data.waiting} more {data.waiting === 1 ? "has" : "have"} gone quiet. They can wait until tomorrow.</p>}
-        {data && <><RemindersOff /><ComingUp later={data.later} /><Street people={data.people} /><Standing people={data.people} /><Lately people={data.people} /></>}
+        {data && <><RemindersOff /><OldLeads /><ComingUp later={data.later} /><Street people={data.people} /><Standing people={data.people} /><Lately people={data.people} /></>}
       </div>
     </>
   );

@@ -8,7 +8,7 @@ export type Key = keyof LeadForm;
 type Spec = { label: string; options?: readonly string[]; type?: string; many?: readonly string[]; long?: boolean };
 /** Every detail a lead can have, in one place: the mic screen and the edit page show the same rows. */
 export const SPEC: Partial<Record<Key, Spec>> = {
-  contact_name: { label: "Person" }, person_role: { label: "Role", options: ROLES }, company_name: { label: "Company" }, firm_type: { label: "Kind of firm", options: FIRM_TYPES }, contact_phone: { label: "Phone", type: "tel" },
+  contact_name: { label: "Person" }, person_role: { label: "Role", options: ROLES }, company_name: { label: "Company" }, firm_type: { label: "Kind of firm", options: FIRM_TYPES }, contact_phone: { label: "Phone", type: "tel" }, email: { label: "Email", type: "email" }, met_at: { label: "Met at" },
   followup_date: { label: "Next", type: "date" }, followup_time: { label: "At", type: "time" },
   project_kinds: { label: "Takes on", many: PROJECT_KINDS }, city: { label: "City" }, live_projects: { label: "Running now", type: "number" }, decides: { label: "Decides?", options: DECIDES }, projects_handled: { label: "Projects", long: true },
   site_name: { label: "Site" }, site_address: { label: "Address", long: true }, landmark: { label: "Landmark" }, stage: { label: "Stage", options: STAGES }, project_type: { label: "Type", options: PROJECT_TYPES }, num_floors: { label: "Floors", type: "number" }, project_size_sqft: { label: "Sq ft", type: "number" }, estimated_budget: { label: "Budget ₹", type: "number" },
@@ -19,7 +19,7 @@ export const CORE: Key[] = ["contact_name", "person_role", "company_name", "firm
 export const FOLDS: { title: string; hint: string; keys: Key[]; products?: boolean }[] = [
   { title: "About the firm", hint: "What they build, city, projects running, who decides", keys: ["project_kinds", "city", "live_projects", "projects_handled", "decides"] },
   { title: "The site", hint: "Address, stage, size, budget, what they need", keys: ["site_name", "site_address", "landmark", "stage", "project_type", "num_floors", "project_size_sqft", "estimated_budget", "exact_requirement", "architect_name", "contractor_name"], products: true },
-  { title: "Anything else", hint: "Notes, other phone, priority", keys: ["notes", "alternate_phone", "priority"] },
+  { title: "Anything else", hint: "Notes, email, other phone, priority", keys: ["notes", "email", "alternate_phone", "met_at", "priority"] },
 ];
 export const kinds = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 export const shownValue = (k: Key, v: string) => (k === "estimated_budget" ? `₹${Number(v).toLocaleString("en-IN")}` : k === "num_floors" ? `${v} floors` : k === "live_projects" ? `${v} running now` : k === "project_size_sqft" ? `${Number(v).toLocaleString("en-IN")} sq ft` : k === "project_kinds" ? kinds(v).join(", ") : k === "decides" ? (v === "Yes" ? "Decides buying" : v === "Someone else" ? "Someone else decides" : v) : v);

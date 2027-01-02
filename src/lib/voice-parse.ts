@@ -7,7 +7,7 @@ import { AHEAD, NUM, num, spokenWhen, TIME, WHEN } from "./when";
 export { isoDay, spokenDate, spokenTime } from "./when";
 import { DECIDES, FIRM_TYPES, PRODUCTS, PROJECT_KINDS, PROJECT_TYPES, ROLES, STAGES, STATUSES, BOQ_STATUSES, PRIORITIES } from "./constants";
 
-export type Source = "Field Visit" | "Architect Visit" | "Meta Ads";
+export type Source = "Field Visit" | "Architect Visit" | "Meta Ads" | "Business card";
 export type Spoken = {
   source?: Source;
   site_name?: string; contact_name?: string; contact_phone?: string; alternate_phone?: string;
